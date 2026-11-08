@@ -494,7 +494,6 @@ public final class MainActivity extends Activity {
         errorView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
         if (!hasVisiblePage) launchView.setVisibility(View.VISIBLE);
-        FeedingWidget.refresh(this);
         webView.loadUrl(server + "/");
     }
 
@@ -877,7 +876,6 @@ public final class MainActivity extends Activity {
         if (webView != null) {
             webView.onResume();
             notifyWebPermissionChanged();
-            FeedingWidget.refresh(this);
         }
     }
 

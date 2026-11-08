@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.widget.RemoteViews;
@@ -17,6 +18,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.IOException;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -31,51 +33,101 @@ import java.util.concurrent.Executors;
 public final class FeedingWidget extends AppWidgetProvider {
     static final String ACTION_RECORD = "com.babycare.app.OPEN_WIDGET_FEEDING";
     private static final String ACTION_REFRESH = "com.babycare.app.REFRESH_FEEDING_WIDGET";
+    private static final String TAG = "BabyCareFeedingWidget";
     private static final String PREFS = "babycare_feeding_widget";
     private static final String SIGNED_OUT = "signed_out";
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
 
+    private static final Object UPDATE_LOCK = new Object();
+    private static boolean updateRunning;
+    private static boolean refreshAgain;
+
     static void refresh(Context context) {
-        if (widgetIds(context).length > 0) {
+        try {
             context.sendBroadcast(new Intent(context, FeedingWidget.class).setAction(ACTION_REFRESH));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not request widget refresh", error);
         }
     }
 
-    static synchronized void setSignedIn(Context context, boolean signedIn) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SIGNED_OUT, !signedIn).apply();
-        if (!signedIn) {
-            int[] ids = widgetIds(context);
-            if (ids.length > 0) render(context, ids, null, null, R.string.feeding_widget_login);
-        } else {
+    static void setSignedIn(Context context, boolean signedIn) {
+        try {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(SIGNED_OUT, !signedIn).apply();
             refresh(context);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not update widget session", error);
         }
-    }
-
-    private static int[] widgetIds(Context context) {
-        return AppWidgetManager.getInstance(context).getAppWidgetIds(new ComponentName(context, FeedingWidget.class));
     }
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (ACTION_REFRESH.equals(intent.getAction())) {
-            onUpdate(context, AppWidgetManager.getInstance(context), widgetIds(context));
-        } else {
-            super.onReceive(context, intent);
+        try {
+            if (ACTION_REFRESH.equals(intent.getAction())) {
+                scheduleUpdate(context);
+            } else {
+                super.onReceive(context, intent);
+            }
+        } catch (RuntimeException | LinkageError error) {
+            Log.w(TAG, "Could not handle widget broadcast", error);
         }
     }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        if (ids.length == 0) return;
+        if (ids.length > 0) scheduleUpdate(context);
+    }
+
+    private void scheduleUpdate(Context context) {
         Context app = context.getApplicationContext();
-        PendingResult pending = goAsync();
-        NETWORK.execute(() -> {
-            try {
-                load(app, ids);
-            } finally {
-                pending.finish();
+        synchronized (UPDATE_LOCK) {
+            if (updateRunning) {
+                // Merge repeated app launches, login and launcher events into one follow-up.
+                refreshAgain = true;
+                return;
             }
-        });
+            updateRunning = true;
+        }
+
+        PendingResult pending = goAsync();
+        try {
+            NETWORK.execute(() -> {
+                try {
+                    AppWidgetManager manager = AppWidgetManager.getInstance(app);
+                    if (manager == null) return;
+                    int[] ids = manager.getAppWidgetIds(new ComponentName(app, FeedingWidget.class));
+                    if (ids.length > 0) load(app, ids);
+                } catch (RuntimeException | LinkageError error) {
+                    Log.w(TAG, "Could not update widget", error);
+                } finally {
+                    boolean retry = finishUpdate();
+                    completeBroadcast(pending);
+                    if (retry) refresh(app);
+                }
+            });
+        } catch (RuntimeException error) {
+            finishUpdate();
+            completeBroadcast(pending);
+            throw error;
+        }
+    }
+
+    private static void completeBroadcast(PendingResult pending) {
+        if (pending == null) return;
+        try {
+            pending.finish();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not finish widget broadcast", error);
+        }
+    }
+
+    private static boolean finishUpdate() {
+        synchronized (UPDATE_LOCK) {
+            updateRunning = false;
+            boolean retry = refreshAgain;
+            refreshAgain = false;
+            return retry;
+        }
     }
 
     private static boolean signedOut(Context context) {
@@ -98,11 +150,12 @@ public final class FeedingWidget extends AppWidgetProvider {
         }
 
         Snapshot snapshot;
+        long deadline = SystemClock.elapsedRealtime() + 8_000;
         try {
-            snapshot = requestSnapshot(endpoint, cookie);
+            snapshot = requestSnapshot(endpoint, cookie, deadline);
             if (snapshot == null) {
                 // Old servers may send their SPA entry page instead of a 404 for unknown API routes.
-                snapshot = requestSnapshot(server + "/api/feeding-prediction", cookie);
+                snapshot = requestSnapshot(server + "/api/feeding-prediction", cookie, deadline);
             }
             if (snapshot == null) snapshot = Snapshot.status(R.string.feeding_widget_server_error);
         } catch (IOException error) {
@@ -111,28 +164,40 @@ public final class FeedingWidget extends AppWidgetProvider {
             snapshot = Snapshot.status(R.string.feeding_widget_server_error);
         }
 
-        synchronized (FeedingWidget.class) {
-            if (!signedOut(context) && server.equals(ServerConfig.selectedUrl(context))
-                && Objects.equals(cookie, cookies.getCookie(endpoint))) {
-                render(context, ids, snapshot.last(), snapshot.next(), snapshot.statusLabel());
-            }
+        if (!signedOut(context) && server.equals(ServerConfig.selectedUrl(context))
+            && Objects.equals(cookie, cookies.getCookie(endpoint))) {
+            render(context, ids, snapshot.last, snapshot.next, snapshot.statusLabel);
         }
     }
 
-    private record Snapshot(Instant last, Instant next, int statusLabel) {
+    private static final class Snapshot {
+        final Instant last;
+        final Instant next;
+        final int statusLabel;
+
+        Snapshot(Instant last, Instant next, int statusLabel) {
+            this.last = last;
+            this.next = next;
+            this.statusLabel = statusLabel;
+        }
+
         static Snapshot status(int label) {
             return new Snapshot(null, null, label);
         }
     }
 
     // Null means the endpoint is unavailable on this version of the server.
-    private static Snapshot requestSnapshot(String endpoint, String cookie) throws Exception {
+    private static Snapshot requestSnapshot(String endpoint, String cookie, long deadline) throws Exception {
+        long remaining = deadline - SystemClock.elapsedRealtime();
+        if (remaining < 100) throw new SocketTimeoutException("Widget refresh timed out");
+        int connectTimeout = (int) Math.min(2_500, remaining / 3);
+        int readTimeout = (int) Math.min(4_000, remaining - connectTimeout);
         HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
-            connection.setConnectTimeout(2_500);
-            connection.setReadTimeout(4_000);
+            connection.setConnectTimeout(connectTimeout);
+            connection.setReadTimeout(readTimeout);
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("Cookie", cookie);
             int status = connection.getResponseCode();
@@ -153,6 +218,7 @@ public final class FeedingWidget extends AppWidgetProvider {
                 char[] chunk = new char[2048];
                 int count;
                 while ((count = reader.read(chunk)) != -1) {
+                    if (SystemClock.elapsedRealtime() >= deadline) throw new SocketTimeoutException("Widget refresh timed out");
                     body.append(chunk, 0, count);
                     if (body.length() > 128 * 1024) throw new IllegalArgumentException("Widget response too large");
                 }
@@ -177,7 +243,7 @@ public final class FeedingWidget extends AppWidgetProvider {
     private static void render(Context context, int[] ids, Instant last, Instant next, int statusLabel) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.feeding_widget);
         Intent intent = new Intent(context, MainActivity.class).setAction(ACTION_RECORD)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent open = PendingIntent.getActivity(context, 9_801, intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         views.setOnClickPendingIntent(R.id.feeding_widget_record, open);
