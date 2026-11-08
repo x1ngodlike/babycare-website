@@ -7,6 +7,6 @@
     <color name="feeding_widget_surface">#342A24</color>
     <color name="feeding_widget_text">#FFF1E1</color>
     <color name="feeding_widget_muted">#DAC0AC</color>
-    <color name="feeding_widget_action">#F0C39D</color>
-    <color name="feeding_widget_action_text">#2C1A10</color>
+    <color name="feeding_widget_action">#513B2E</color>
+    <color name="feeding_widget_action_text">#FFE1C4</color>
 </resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Give the redesigned widget a distinct ID so existing launchers inflate it afresh. -->
+    <item name="feeding_widget_desktop" type="layout">@layout/feeding_widget</item>
+</resources>

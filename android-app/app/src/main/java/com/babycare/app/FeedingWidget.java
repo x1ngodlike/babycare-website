@@ -6,6 +6,12 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
@@ -41,6 +47,7 @@ public final class FeedingWidget extends AppWidgetProvider {
     private static final Object UPDATE_LOCK = new Object();
     private static boolean updateRunning;
     private static boolean refreshAgain;
+    private static Bitmap roundedPortrait;
 
     static void refresh(Context context) {
         try {
@@ -241,7 +248,8 @@ public final class FeedingWidget extends AppWidgetProvider {
     }
 
     private static void render(Context context, int[] ids, Instant last, Instant next, int statusLabel) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.feeding_widget);
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.feeding_widget_desktop);
+        views.setImageViewBitmap(R.id.feeding_widget_portrait, roundedPortrait(context));
         Intent intent = new Intent(context, MainActivity.class).setAction(ACTION_RECORD)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent open = PendingIntent.getActivity(context, 9_801, intent,
@@ -276,6 +284,22 @@ public final class FeedingWidget extends AppWidgetProvider {
             nextLabel = nextLocal.format(DateTimeFormatter.ofPattern(sameDay ? "HH:mm" : "M/d HH:mm"));
         }
         views.setTextViewText(R.id.feeding_widget_next_value, nextLabel);
+
         AppWidgetManager.getInstance(context).updateAppWidget(ids, views);
+    }
+
+    // The launcher receives a pre-clipped image so its view outline behavior cannot change the corners.
+    private static Bitmap roundedPortrait(Context context) {
+        if (roundedPortrait == null) {
+            Bitmap source = BitmapFactory.decodeResource(context.getResources(), R.drawable.feeding_widget_baby);
+            int width = source.getWidth();
+            int height = source.getHeight();
+            roundedPortrait = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            paint.setShader(new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            float radius = Math.min(width, height) * 0.22f;
+            new Canvas(roundedPortrait).drawRoundRect(0, 0, width, height, radius, radius, paint);
+        }
+        return roundedPortrait;
     }
 }
