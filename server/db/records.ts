@@ -7,13 +7,20 @@ import type { AuditAction, AuditChange, AuditEntry, AuditIdentity, CareRecord, S
 
 const columns = `
   id, type, occurred_at AS occurredAt, breast_milk_ml AS breastMilkMl,
-  formula_ml AS formulaMl, supplement, bowel_size AS bowelSize, subject, note,
+  formula_ml AS formulaMl, supplement, bowel_size AS bowelSize, subject, note, solid_food_json AS solidFoodJson,
   created_at AS createdAt, updated_at AS updatedAt, created_by AS createdBy, updated_by AS updatedBy,
   deleted_at AS deletedAt, deleted_by AS deletedBy
 `;
 
+type RecordRow = Omit<CareRecord, 'solidFood'> & { solidFoodJson: string | null };
+
+function decodeRecord({ solidFoodJson, ...record }: RecordRow): CareRecord {
+  return { ...record, solidFood: solidFoodJson ? JSON.parse(solidFoodJson) : null };
+}
+
 export function getRecord(id: string): CareRecord | null {
-  return db.prepare(`SELECT ${columns} FROM care_records WHERE id = ?`).get(id) as CareRecord | undefined || null;
+  const row = db.prepare(`SELECT ${columns} FROM care_records WHERE id = ?`).get(id) as RecordRow | undefined;
+  return row ? decodeRecord(row) : null;
 }
 
 export function addAudit(recordId: string, action: AuditAction, actor: AuditIdentity, snapshot: CareRecord | null, occurredAt = new Date().toISOString(), changes: AuditChange[] | null = null) {
@@ -21,7 +28,7 @@ export function addAudit(recordId: string, action: AuditAction, actor: AuditIden
     .run(recordId, action, actor, occurredAt, snapshot ? JSON.stringify(snapshot) : null, changes ? JSON.stringify(changes) : null);
 }
 
-const AUDIT_COMPARE_FIELDS: (keyof CareRecord)[] = ['type', 'occurredAt', 'breastMilkMl', 'formulaMl', 'supplement', 'bowelSize', 'subject', 'note'];
+const AUDIT_COMPARE_FIELDS: (keyof CareRecord)[] = ['type', 'occurredAt', 'breastMilkMl', 'formulaMl', 'supplement', 'bowelSize', 'subject', 'note', 'solidFood'];
 
 function computeChanges(oldRecord: CareRecord | null | undefined, newRecord: CareRecord): AuditChange[] {
   if (!oldRecord) return [];
@@ -29,7 +36,7 @@ function computeChanges(oldRecord: CareRecord | null | undefined, newRecord: Car
   for (const field of AUDIT_COMPARE_FIELDS) {
     const oldVal = oldRecord[field];
     const newVal = newRecord[field];
-    if (oldVal !== newVal) {
+    if (field === 'solidFood' ? JSON.stringify(oldVal ?? null) !== JSON.stringify(newVal ?? null) : oldVal !== newVal) {
       changes.push({ field: field as string, old: oldVal, new: newVal });
     }
   }
@@ -43,8 +50,8 @@ function ensureNoDuplicateSupplement(record: CareRecord) {
     WHERE type = 'supplement' AND supplement = ? AND deleted_at IS NULL AND id <> ?
       AND date(occurred_at, '+8 hours') = ?
     LIMIT 1
-  `).get(record.supplement, record.id, dateStringInTimeZone(new Date(record.occurredAt))) as CareRecord | undefined;
-  if (existing) throw new DuplicateSupplementError(existing);
+  `).get(record.supplement, record.id, dateStringInTimeZone(new Date(record.occurredAt))) as RecordRow | undefined;
+  if (existing) throw new DuplicateSupplementError(decodeRecord(existing));
 }
 
 function ensureCareItemAvailable(record: CareRecord, existing: CareRecord | null) {
@@ -63,12 +70,12 @@ export function latestFeedingTime(before: string): string | null {
 }
 
 export function listRecords(from: string, to: string): CareRecord[] {
-  return db.prepare(`SELECT ${columns} FROM care_records WHERE deleted_at IS NULL AND occurred_at >= ? AND occurred_at < ? ORDER BY occurred_at DESC`).all(from, to) as CareRecord[];
+  return (db.prepare(`SELECT ${columns} FROM care_records WHERE deleted_at IS NULL AND occurred_at >= ? AND occurred_at < ? ORDER BY occurred_at DESC`).all(from, to) as RecordRow[]).map(decodeRecord);
 }
 
 export function allRecords(includeDeleted = false): CareRecord[] {
   const where = includeDeleted ? '' : 'WHERE deleted_at IS NULL';
-  return db.prepare(`SELECT ${columns} FROM care_records ${where} ORDER BY occurred_at DESC`).all() as CareRecord[];
+  return (db.prepare(`SELECT ${columns} FROM care_records ${where} ORDER BY occurred_at DESC`).all() as RecordRow[]).map(decodeRecord);
 }
 
 const saveRecordTransaction = db.transaction((record: CareRecord): CareRecord => {
@@ -77,18 +84,19 @@ const saveRecordTransaction = db.transaction((record: CareRecord): CareRecord =>
   if (existing?.deletedAt) throw new RecordNotFoundError('记录已经删除');
   ensureCareItemAvailable(record, existing);
   ensureNoDuplicateSupplement(record);
+  const parameters = { ...record, solidFoodJson: record.solidFood ? JSON.stringify(record.solidFood) : null };
   if (existing) {
     db.prepare(`
       UPDATE care_records SET
         type=@type, occurred_at=@occurredAt, breast_milk_ml=@breastMilkMl, formula_ml=@formulaMl,
-        supplement=@supplement, bowel_size=@bowelSize, subject=@subject, note=@note, updated_at=@updatedAt, updated_by=@updatedBy
+        supplement=@supplement, bowel_size=@bowelSize, subject=@subject, note=@note, solid_food_json=@solidFoodJson, updated_at=@updatedAt, updated_by=@updatedBy
       WHERE id=@id AND deleted_at IS NULL
-    `).run(record);
+    `).run(parameters);
   } else {
     db.prepare(`
-      INSERT INTO care_records (id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, subject, note, created_at, updated_at, created_by, updated_by, deleted_at, deleted_by)
-      VALUES (@id, @type, @occurredAt, @breastMilkMl, @formulaMl, @supplement, @bowelSize, @subject, @note, @createdAt, @updatedAt, @createdBy, @updatedBy, NULL, NULL)
-    `).run(record);
+      INSERT INTO care_records (id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, subject, note, solid_food_json, created_at, updated_at, created_by, updated_by, deleted_at, deleted_by)
+      VALUES (@id, @type, @occurredAt, @breastMilkMl, @formulaMl, @supplement, @bowelSize, @subject, @note, @solidFoodJson, @createdAt, @updatedAt, @createdBy, @updatedBy, NULL, NULL)
+    `).run(parameters);
   }
   const saved = getRecord(record.id)!;
   const changes = existing ? computeChanges(existing, saved) : null;
@@ -134,7 +142,7 @@ const purgeRecordTransaction = db.transaction((id: string): boolean => {
 export function purgeRecord(id: string): boolean { return purgeRecordTransaction(id); }
 
 export function listDeletedRecords(): CareRecord[] {
-  return db.prepare(`SELECT ${columns} FROM care_records WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`).all() as CareRecord[];
+  return (db.prepare(`SELECT ${columns} FROM care_records WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`).all() as RecordRow[]).map(decodeRecord);
 }
 
 export function listAudit(recordId: string): AuditEntry[] {

@@ -1,3 +1,4 @@
+import { listSolidFoodPresets } from './db/solid-food-presets.js';
 // 完整备份导出载荷：把各表数据组装成可恢复的 JSON 结构（导入与手动备份共用）。
 import {
   allAudit, allChatMessages, allRecords, getProfile, listCareItems,
@@ -60,5 +61,5 @@ export function exportPayload() {
   const aiSettings = getAiSettings();
   const pushSettings = getPushSettings();
   const familyPermissions = listFamilyMembers().map(({ id, role }) => ({ id, role }));
-  return { version: 12, exportedAt: new Date().toISOString(), profile: profile || { name: '宝宝', birthDate: new Date().toISOString().slice(0, 10), birthTime: null, sex: 'unspecified' as const, nickname: '', caregiverTitle: '', avatar: null }, records, audits: allAudit(), careItems, familyMembers: listFamilyMembers(), familyPermissions, aiSettings, pushSettings, growthRecords, vaccineRecords, milestoneRecords, growthGuideEntries, vaccineCatalog: listVaccineCatalog(true), dailyReports: listDailyReports(), aiMemories: listMemories(true), chatSessions: listSessions(), chatMessages: allChatMessages() };
+  return { version: 12, exportedAt: new Date().toISOString(), profile: profile || { name: '宝宝', birthDate: new Date().toISOString().slice(0, 10), birthTime: null, sex: 'unspecified' as const, nickname: '', caregiverTitle: '', avatar: null }, records, solidFoodPresets: listSolidFoodPresets(), audits: allAudit(), careItems, familyMembers: listFamilyMembers(), familyPermissions, aiSettings, pushSettings, growthRecords, vaccineRecords, milestoneRecords, growthGuideEntries, vaccineCatalog: listVaccineCatalog(true), dailyReports: listDailyReports(), aiMemories: listMemories(true), chatSessions: listSessions(), chatMessages: allChatMessages() };
 }

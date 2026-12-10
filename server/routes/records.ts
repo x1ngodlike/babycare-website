@@ -1,3 +1,4 @@
+import { listRecentSolidFoods, listSolidFoodPresets, saveSolidFoodPresets } from '../db/solid-food-presets.js';
 import { getRecord, latestFeedingTime } from '../db/records.js';
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
@@ -13,7 +14,7 @@ import {
 } from '../db/index.js';
 import { exportPayload } from '../export-payload.js';
 import { calculateAgeText, normalizeGrowthRecord, normalizeMilestoneRecord, normalizeRecord, normalizeVaccineRecord } from '../normalize.js';
-import { backupPayloadSchema, careItemInputSchema, recordSchema } from '../schemas.js';
+import { backupPayloadSchema, careItemInputSchema, recordSchema, solidFoodPresetNameSchema } from '../schemas.js';
 import { shanghaiDateString, shanghaiDayUtcRange } from '../shanghai-date.js';
 import { predictFeeding, type FeedingPrediction } from '../../shared/feeding-prediction.js';
 import type { AuditEntry, CareItem, CareRecord, FamilyMemberPermission, VaccineCatalogItem } from '../types.js';
@@ -21,6 +22,63 @@ import { canDeleteCareRecord } from '../../shared/record-permissions.js';
 import type { RouteContext } from './context.js';
 
 export function registerRecordRoutes(app: Express, ctx: RouteContext) {
+  const presetRoute = '/api/solid-food-presets';
+
+  app.get(presetRoute, requireAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listSolidFoodPresets());
+  });
+
+  app.get('/api/solid-food-recent', requireAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(listRecentSolidFoods(listSolidFoodPresets(), 5));
+  });
+
+  app.post(presetRoute, requireAuth, (req, res) => {
+    const result = solidFoodPresetNameSchema.safeParse(req.body?.name);
+    if (!result.success) return res.status(400).json({ error: '请输入 1～30 字的食物名称' });
+    const presets = listSolidFoodPresets();
+    if (presets.some(({ name }) => name.toLowerCase() === result.data.toLowerCase())) {
+      return res.status(409).json({ error: '食物已在预设中' });
+    }
+    if (presets.length >= 100) return res.status(400).json({ error: '最多保存 100 种食物' });
+    return res.status(201).json(saveSolidFoodPresets([...presets, { name: result.data, hidden: false }]));
+  });
+
+  app.put(`${presetRoute}/order`, requireAuth, (req, res) => {
+    const result = z.array(solidFoodPresetNameSchema).max(100).safeParse(req.body?.names);
+    if (!result.success) return res.status(400).json({ error: '预设顺序格式不正确' });
+    const presets = listSolidFoodPresets();
+    const byName = new Map(presets.map(preset => [preset.name, preset]));
+    const names = result.data;
+    if (names.length !== presets.length || new Set(names).size !== presets.length || names.some(name => !byName.has(name))) {
+      return res.status(409).json({ error: '家人更新了食物预设，请重新打开列表后再排序' });
+    }
+    return res.json(saveSolidFoodPresets(names.map(name => byName.get(name)!)));
+  });
+
+  app.patch(`${presetRoute}/preset-:name`, requireAuth, (req, res) => {
+    const result = z.object({
+      name: solidFoodPresetNameSchema.optional(),
+      hidden: z.boolean().optional(),
+    }).refine(value => value.name !== undefined || value.hidden !== undefined).safeParse(req.body);
+    if (!result.success) return res.status(400).json({ error: '请输入 1～30 字的名称，或更新显示状态' });
+    const presets = listSolidFoodPresets();
+    const index = presets.findIndex(({ name }) => name === req.params.name);
+    if (index < 0) return res.status(404).json({ error: '预设已变更，请重新打开列表' });
+    const { name, hidden } = result.data;
+    if (name !== undefined && presets.some((preset, position) => position !== index && preset.name.toLowerCase() === name.toLowerCase())) {
+      return res.status(409).json({ error: '食物已在预设中' });
+    }
+    const current = presets[index];
+    presets[index] = { name: name ?? current.name, hidden: hidden ?? current.hidden };
+    return res.json(saveSolidFoodPresets(presets));
+  });
+
+  app.delete(`${presetRoute}/preset-:name`, requireAuth, (req, res) => {
+    return res.json(saveSolidFoodPresets(listSolidFoodPresets().filter(({ name }) => name !== req.params.name)));
+  });
+
   app.get('/api/records', (req, res) => {
     const parsed = z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }).safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: '日期范围格式不正确' });
@@ -185,6 +243,11 @@ export function registerRecordRoutes(app: Express, ctx: RouteContext) {
     if (new Date(parsed.data.occurredAt).getTime() > Date.now() + 10 * 60 * 1000) return res.status(400).json({ error: '记录时间不能晚于当前时间' });
     const existing = parsed.data.id ? getRecord(parsed.data.id) : null;
     if (existing) {
+      const sameSolidFood = existing.type === 'solid_food' && parsed.data.type === 'solid_food' &&
+        JSON.stringify(existing.solidFood) === JSON.stringify(parsed.data.solidFood) &&
+        existing.note === (parsed.data.note ?? null);
+      if (sameSolidFood && !existing.deletedAt && existing.createdBy === getSessionUser(req)!.id &&
+          existing.occurredAt === new Date(parsed.data.occurredAt).toISOString()) return res.json(existing);
       if (!existing.deletedAt && existing.createdBy === getSessionUser(req)!.id && existing.type === 'feeding' && parsed.data.type === 'feeding' && existing.occurredAt === new Date(parsed.data.occurredAt).toISOString() && existing.breastMilkMl === (parsed.data.breastMilkMl ?? null) && existing.formulaMl === (parsed.data.formulaMl ?? null)) return res.json(existing);
       return res.status(409).json({ error: '记录已存在，请刷新查看，勿重复提交' });
     }
@@ -286,7 +349,7 @@ export function registerRecordRoutes(app: Express, ctx: RouteContext) {
     const audits = parsed.data.audits?.map(item => ({ ...item, id: item.id || 0, snapshot: item.snapshot as CareRecord | null })) as AuditEntry[] | undefined;
     const growthRecords = parsed.data.growthRecords?.map(item => normalizeGrowthRecord(item, actor, true));
     const vaccineRecords = parsed.data.vaccineRecords?.map(item => normalizeVaccineRecord(item, actor, true));
-    const result = replaceBackup({ profile: parsed.data.profile, records, audits, careItems: parsed.data.careItems as CareItem[] | undefined, familyMembers: parsed.data.familyMembers as FamilyMemberPermission[] | undefined, familyPermissions: parsed.data.familyPermissions, aiSettings: parsed.data.aiSettings, pushSettings: parsed.data.pushSettings, growthRecords, vaccineRecords, vaccineCatalog: parsed.data.vaccineCatalog as VaccineCatalogItem[] | undefined, dailyReports: parsed.data.dailyReports });
+    const result = replaceBackup({ profile: parsed.data.profile, records, audits, careItems: parsed.data.careItems as CareItem[] | undefined, solidFoodPresets: parsed.data.solidFoodPresets, familyMembers: parsed.data.familyMembers as FamilyMemberPermission[] | undefined, familyPermissions: parsed.data.familyPermissions, aiSettings: parsed.data.aiSettings, pushSettings: parsed.data.pushSettings, growthRecords, vaccineRecords, vaccineCatalog: parsed.data.vaccineCatalog as VaccineCatalogItem[] | undefined, dailyReports: parsed.data.dailyReports });
     addSystemAudit('restore', actor, { filename: name, restoredRecords: records.length, restoredVaccines: vaccineRecords?.length ?? 0, restoredGrowth: growthRecords?.length ?? 0 });
     ctx.changeHub.broadcast('all');
     res.json({ ...result, restoredFrom: name, status: serverBackupStatus(ctx.backupDirectory) });
@@ -308,7 +371,7 @@ export function registerRecordRoutes(app: Express, ctx: RouteContext) {
     const vaccineRecords = parsed.data.vaccineRecords?.map(item => normalizeVaccineRecord(item, actor, true));
     const milestoneRecords = parsed.data.milestoneRecords?.map(item => normalizeMilestoneRecord(item, actor, true));
     const defaultProfile = { name: '宝宝', birthDate: new Date().toISOString().slice(0, 10), birthTime: null, sex: 'unspecified' as const, nickname: '', caregiverTitle: '', avatar: null };
-    const importPayload = { profile: parsed.data.profile || defaultProfile, records, audits, careItems: parsed.data.careItems as CareItem[] | undefined, familyMembers: parsed.data.familyMembers as FamilyMemberPermission[] | undefined, familyPermissions: parsed.data.familyPermissions, aiSettings: parsed.data.aiSettings, pushSettings: parsed.data.pushSettings, growthRecords, vaccineRecords, milestoneRecords, vaccineCatalog: parsed.data.vaccineCatalog as VaccineCatalogItem[] | undefined, dailyReports: parsed.data.dailyReports };
+    const importPayload = { profile: parsed.data.profile || defaultProfile, records, audits, careItems: parsed.data.careItems as CareItem[] | undefined, solidFoodPresets: parsed.data.solidFoodPresets, familyMembers: parsed.data.familyMembers as FamilyMemberPermission[] | undefined, familyPermissions: parsed.data.familyPermissions, aiSettings: parsed.data.aiSettings, pushSettings: parsed.data.pushSettings, growthRecords, vaccineRecords, milestoneRecords, vaccineCatalog: parsed.data.vaccineCatalog as VaccineCatalogItem[] | undefined, dailyReports: parsed.data.dailyReports };
     const result = mode === 'replace' ? replaceBackup(importPayload) : importBackup(importPayload);
     addSystemAudit('import', actor, { mode, importedRecords: records.length, importedVaccines: vaccineRecords?.length ?? 0, importedGrowth: growthRecords?.length ?? 0, importedMilestones: milestoneRecords?.length ?? 0 });
     ctx.changeHub.broadcast('all');

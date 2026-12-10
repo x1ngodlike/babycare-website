@@ -14,6 +14,7 @@ export function normalizeRecord(input: z.infer<typeof recordSchema>, actor: Fami
     formulaMl: input.type === 'feeding' ? input.formulaMl ?? null : null,
     supplement: input.type === 'supplement' ? input.supplement ?? null : null,
     bowelSize: input.type === 'bowel' ? input.bowelSize ?? null : null,
+    solidFood: input.type === 'solid_food' ? input.solidFood ?? null : null,
     subject: input.type === 'note' ? input.subject || input.note || null : null,
     note: input.type === 'note' && !input.subject ? null : input.note ?? null,
     createdAt: input.createdAt || now,

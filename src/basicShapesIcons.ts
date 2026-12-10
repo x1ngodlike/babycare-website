@@ -6,6 +6,7 @@ export const BASIC_SHAPES_ICON_PACK_ID = 'basic-shapes' as const;
 
 export const BASIC_SHAPES_QUICK_EMOJI = {
   feeding: '🍼',
+  solid_food: '🥣',
   bowel: '💩',
   care: '🩹',
   note: '📝',
@@ -31,6 +32,7 @@ export const BASIC_SHAPES_NAV_ICONS: Record<BasicShapesNavKey, LucideIcon> = {
 };
 
 export function getBasicShapesRecordEmoji(record: CareRecord, careItems: CareItem[]): string {
+  if (record.type === 'solid_food') return BASIC_SHAPES_QUICK_EMOJI.solid_food;
   if (record.type === 'feeding') return BASIC_SHAPES_QUICK_EMOJI.feeding;
   if (record.type === 'bowel') return BASIC_SHAPES_QUICK_EMOJI.bowel;
   if (record.type === 'note') return BASIC_SHAPES_QUICK_EMOJI.note;

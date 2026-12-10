@@ -1,13 +1,23 @@
 import { z } from 'zod';
+import { solidFoodUnits } from '../shared/solid-food.js';
 
 export const recordSchema = z.object({
   id: z.string().optional(),
-  type: z.enum(['feeding', 'supplement', 'bowel', 'note']),
+  type: z.enum(['feeding', 'supplement', 'bowel', 'note', 'solid_food']),
   occurredAt: z.string().datetime({ offset: true }),
   breastMilkMl: z.number().int().min(0).max(500).nullable().optional(),
   formulaMl: z.number().int().min(0).max(500).nullable().optional(),
   supplement: z.string().trim().min(1).max(30).nullable().optional(),
   bowelSize: z.enum(['大', '中', '小']).nullable().optional(),
+  solidFood: z.object({
+    foods: z.array(z.string().trim().min(1).max(30)).min(1).max(10)
+      .refine(foods => new Set(foods.map(food => food.toLowerCase())).size === foods.length, '食物名称不能重复'),
+    amount: z.object({ value: z.number().positive().max(9999), unit: z.enum(solidFoodUnits) }).nullable().default(null),
+    observation: z.object({
+      occurredAt: z.string().datetime({ offset: true }),
+      description: z.string().trim().min(1).max(200)
+    }).nullable().default(null)
+  }).nullable().optional(),
   subject: z.string().trim().max(100).nullable().optional(),
   note: z.string().trim().max(200).nullable().optional(),
   createdAt: z.string().datetime({ offset: true }).optional(),
@@ -17,6 +27,11 @@ export const recordSchema = z.object({
   deletedAt: z.string().datetime({ offset: true }).nullable().optional(),
   deletedBy: z.enum(['father', 'mother', 'grandfather', 'grandmother', 'legacy']).nullable().optional()
 }).superRefine((value, ctx) => {
+  if (value.type === 'solid_food' && !value.solidFood) ctx.addIssue({ code: 'custom', message: '请填写食物名称' });
+  if (value.type === 'solid_food' && value.solidFood?.observation &&
+      Date.parse(value.solidFood.observation.occurredAt) < Date.parse(value.occurredAt)) {
+    ctx.addIssue({ code: 'custom', message: '观察时间不能早于进食时间' });
+  }
   if (value.type === 'feeding' && !value.breastMilkMl && !value.formulaMl) ctx.addIssue({ code: 'custom', message: '请填写母乳量或奶粉量' });
   if (value.type === 'supplement' && !value.supplement) ctx.addIssue({ code: 'custom', message: '请选择营养补充剂' });
   if (value.type === 'bowel' && !value.bowelSize) ctx.addIssue({ code: 'custom', message: '请选择排便量' });
@@ -133,10 +148,19 @@ export const vaccineCatalogInputSchema = z.object({
   intervalSummary: z.string().trim().max(200)
 });
 
+export const solidFoodPresetNameSchema = z.string().trim().min(1).max(30);
+
+const solidFoodPresetSchema = z.union([
+  solidFoodPresetNameSchema.transform(name => ({ name, hidden: false })),
+  z.object({ name: solidFoodPresetNameSchema, hidden: z.boolean() }),
+]);
+
 export const backupPayloadSchema = z.object({
   version: z.number().int().optional(),
   profile: z.object({ name: z.string().trim().min(1).max(30), birthDate: z.string().date(), birthTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(), sex: z.enum(['male', 'female', 'unspecified']).optional(), nickname: z.string().trim().max(20).optional(), caregiverTitle: z.string().trim().max(10).optional(), avatar: z.string().max(200).nullable().optional() }).passthrough().optional(),
   records: z.array(recordSchema).max(10000),
+  solidFoodPresets: z.array(solidFoodPresetSchema).max(100)
+    .refine(presets => new Set(presets.map(({ name }) => name.toLowerCase())).size === presets.length).optional(),
   audits: z.array(auditEntrySchema).max(50000).optional(),
   careItems: z.array(careItemSchema).max(100).optional(),
   familyMembers: z.array(familyMemberSchema).max(4).optional(),

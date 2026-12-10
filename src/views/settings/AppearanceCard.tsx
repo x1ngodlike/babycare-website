@@ -7,10 +7,18 @@ import { diaryPeriodForHour, type WeatherKind, type WeatherSnapshot } from '../.
 import {
   THEMES, HERO_BACKGROUNDS, ICON_PACKS,
   resolveThemeConfig, getIconPackAssets, getWeatherBackgroundAsset, BG_GROUPS_FOR_LAYOUT, DEFAULT_BG_FOR_LAYOUT,
-  type ThemeConfig, type ThemePreset, type HeroLayout, type IconPackId,
+  type ThemeConfig, type ThemePreset, type HeroLayout, type IconPackId, type WeatherStickerKind,
 } from '../../config/weatherThemes';
 import type { FamilyId, Profile } from '../../types';
 import { BASIC_SHAPES_ICON_PACK_ID, BASIC_SHAPES_NAV_ICONS, BASIC_SHAPES_QUICK_EMOJI, BASIC_SHAPES_TASK_EMOJI } from '../../basicShapesIcons';
+
+const quickPreviewIcons: ReadonlyArray<{ key: WeatherStickerKind; label: string }> = [
+  { key: 'feeding', label: '喂奶' },
+  { key: 'solid_food', label: '辅食' },
+  { key: 'bowel', label: '排便' },
+  { key: 'care', label: '护理' },
+  { key: 'note', label: '其他' },
+];
 
 const HERO_PERIODS = [
   { key: 'morning', label: '早晨', icon: '🌅', fileIndex: 1 },
@@ -410,7 +418,7 @@ export function AppearanceSettingsCard({
               <section className="hero-theme-icons-preview" aria-label="配套图标预览">
                 <h3>配套图标</h3>
                 {[
-                  { title: '快捷与记录', items: [['喂奶', iconPackAssets.stickers.feeding], ['排便', iconPackAssets.stickers.bowel], ['护理', iconPackAssets.stickers.care], ['其他', iconPackAssets.stickers.note]] },
+                  { title: '快捷与记录', items: quickPreviewIcons.map(({ key, label }) => [label, iconPackAssets.stickers[key]]) },
                   { title: '今日待办', items: [['服药', iconPackAssets.tasks.medicine], ['推拿', iconPackAssets.tasks.massage], ['洗澡', iconPackAssets.tasks.bath], ['护理', iconPackAssets.tasks.care], ['疫苗', iconPackAssets.tasks.vaccine], ['成长', iconPackAssets.tasks.growth]] },
                   { title: '底部导航', items: [['今日', iconPackAssets.nav.today], ['趋势', iconPackAssets.nav.trends], ['AI', iconPackAssets.nav.chat], ['记录', iconPackAssets.nav.history], ['档案', iconPackAssets.nav.archive]] },
                 ].map(group => (
@@ -429,12 +437,7 @@ export function AppearanceSettingsCard({
                 <h3>配套图标</h3>
                 <div className="hero-theme-icon-group">
                   <p>快捷与记录</p>
-                  <div>{[
-                    ['喂奶', BASIC_SHAPES_QUICK_EMOJI.feeding],
-                    ['排便', BASIC_SHAPES_QUICK_EMOJI.bowel],
-                    ['护理', BASIC_SHAPES_QUICK_EMOJI.care],
-                    ['其他', BASIC_SHAPES_QUICK_EMOJI.note],
-                  ].map(([label, emoji]) => <span key={label}><i className="theme-preview-emoji" aria-hidden="true">{emoji}</i><b>{label}</b></span>)}</div>
+                  <div>{quickPreviewIcons.map(({ key, label }) => <span key={key}><i className="theme-preview-emoji" aria-hidden="true">{BASIC_SHAPES_QUICK_EMOJI[key]}</i><b>{label}</b></span>)}</div>
                 </div>
                 <div className="hero-theme-icon-group">
                   <p>今日待办</p>

@@ -1,3 +1,4 @@
+import { solidFoodSummary } from '../shared/solid-food.js';
 import type { DailyReportInput } from './ai.js';
 import { evaluateAdVdPlan, generateDailyReport } from './ai.js';
 import { getAiSettings, getDailyReport, getProfile, listGrowthRecords, listRecords, saveDailyReport } from './db/index.js';
@@ -62,8 +63,16 @@ function buildReportInput(date: string): ReportInput {
   const previousDayRecords = listRecords(previousRange.from, previousRange.to);
   const previousDaySupplements = [...new Set(previousDayRecords.filter(record => record.type === 'supplement' && record.supplement).map(record => record.supplement!))];
   const notes = records
-    .filter(record => (record.note && record.note.trim()) || (record.subject && record.subject.trim()))
+    .filter(record => record.type === 'solid_food' || (record.note && record.note.trim()) || (record.subject && record.subject.trim()))
     .map(record => {
+      if (record.type === 'solid_food') {
+        const observation = record.solidFood?.observation;
+        return [
+          `辅食 ${shanghaiHHmm(record.occurredAt)} ${solidFoodSummary(record.solidFood)}`,
+          record.note,
+          observation && `吃后观察 ${shanghaiDateString(new Date(observation.occurredAt))} ${shanghaiHHmm(observation.occurredAt)} ${observation.description}`
+        ].filter(Boolean).join('；');
+      }
       const typeLabel = record.type === 'feeding' ? '喂养' : record.type === 'bowel' ? '排便' : record.type === 'supplement' ? '补充剂' : '笔记';
       const detail = record.note ? (record.subject ? `${record.subject}（${record.note}）` : record.note) : record.subject!;
       return `${typeLabel} ${shanghaiHHmm(record.occurredAt)} ${detail}`.trim();

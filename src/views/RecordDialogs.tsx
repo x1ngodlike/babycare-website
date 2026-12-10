@@ -1,3 +1,4 @@
+import { solidFoodSummary, type SolidFoodMeal } from '../../shared/solid-food';
 // 操作记录与成长记录编辑弹窗（由 App.tsx 抽出，逻辑不变）
 import { useEffect, useState } from 'react';
 import { api } from '../api';
@@ -9,12 +10,17 @@ import type { AuditChange, AuditEntry, CareRecord, DraftGrowthRecord, GrowthReco
 
 const AUDIT_FIELD_LABELS: Record<string, string> = {
   type: '记录类型', occurredAt: '发生时间', breastMilkMl: '母乳量', formulaMl: '奶粉量',
-  supplement: '用药项目', bowelSize: '排便量', subject: '事项', note: '备注'
+  supplement: '用药项目', bowelSize: '排便量', subject: '事项', solidFood: '辅食', note: '备注'
 };
 
 function formatAuditValue(field: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '无';
   switch (field) {
+    case 'solidFood': {
+      const meal = value as SolidFoodMeal;
+      const observation = meal.observation;
+      return [solidFoodSummary(meal), observation && `吃后观察 ${formatAuditValue('occurredAt', observation.occurredAt)} · ${observation.description}`].filter(Boolean).join('；');
+    }
     case 'type': return typeNames[value as RecordType] || String(value);
     case 'occurredAt':
       return new Date(String(value)).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -35,6 +41,8 @@ function AuditSnapshotContent({ snapshot }: { snapshot: CareRecord | null }) {
     rows.push({ label: AUDIT_FIELD_LABELS.supplement, value: formatAuditValue('supplement', snapshot.supplement) });
   } else if (snapshot.type === 'bowel') {
     rows.push({ label: AUDIT_FIELD_LABELS.bowelSize, value: formatAuditValue('bowelSize', snapshot.bowelSize) });
+  } else if (snapshot.type === 'solid_food') {
+    rows.push({ label: '辅食', value: formatAuditValue('solidFood', snapshot.solidFood) });
   } else if (snapshot.type === 'note') {
     if (snapshot.subject) rows.push({ label: AUDIT_FIELD_LABELS.subject, value: formatAuditValue('subject', snapshot.subject) });
   }

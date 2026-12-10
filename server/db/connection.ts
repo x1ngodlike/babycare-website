@@ -11,6 +11,10 @@ db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS solid_food_presets (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    names TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS profile (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     name TEXT NOT NULL,
@@ -34,59 +38,50 @@ db.exec(`
   INSERT OR IGNORE INTO profile (id, name, birth_date, sex, nickname, caregiver_title, avatar, updated_at)
   VALUES (1, '示例宝宝', '2026-01-01', 'unspecified', '', '妈妈', NULL, datetime('now'));
 
-  CREATE TABLE IF NOT EXISTS care_records (
-    id TEXT PRIMARY KEY,
-    type TEXT NOT NULL CHECK (type IN ('feeding', 'supplement', 'bowel', 'note')),
-    occurred_at TEXT NOT NULL,
-    breast_milk_ml INTEGER,
-    formula_ml INTEGER,
-    supplement TEXT CHECK (supplement IN ('AD', 'VD', '益生菌')),
-    bowel_size TEXT CHECK (bowel_size IN ('大', '中', '小')),
-    subject TEXT,
-    note TEXT,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_care_records_occurred_at ON care_records(occurred_at);
 `);
 
-const recordColumns = db.prepare('PRAGMA table_info(care_records)').all() as { name: string }[];
-if (!recordColumns.some(column => column.name === 'created_by')) db.exec("ALTER TABLE care_records ADD COLUMN created_by TEXT NOT NULL DEFAULT 'legacy'");
-if (!recordColumns.some(column => column.name === 'updated_by')) db.exec("ALTER TABLE care_records ADD COLUMN updated_by TEXT NOT NULL DEFAULT 'legacy'");
-if (!recordColumns.some(column => column.name === 'deleted_at')) db.exec('ALTER TABLE care_records ADD COLUMN deleted_at TEXT');
-if (!recordColumns.some(column => column.name === 'deleted_by')) db.exec('ALTER TABLE care_records ADD COLUMN deleted_by TEXT');
+const careRecordFields = `
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('feeding', 'supplement', 'bowel', 'note', 'solid_food')),
+  occurred_at TEXT NOT NULL,
+  breast_milk_ml INTEGER,
+  formula_ml INTEGER,
+  supplement TEXT,
+  bowel_size TEXT CHECK (bowel_size IN ('大', '中', '小')),
+  subject TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT 'legacy',
+  updated_by TEXT NOT NULL DEFAULT 'legacy',
+  deleted_at TEXT,
+  deleted_by TEXT,
+  solid_food_json TEXT
+`;
 
+db.exec(`CREATE TABLE IF NOT EXISTS care_records (${careRecordFields})`);
 const recordTableSql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'care_records'").get() as { sql: string }).sql;
-if (recordTableSql.includes("supplement IN ('AD', 'VD', '益生菌')")) db.transaction(() => {
+if (!recordTableSql.includes("'solid_food'")) db.transaction(() => {
+  const columns = new Set((db.prepare('PRAGMA table_info(care_records)').all() as { name: string }[]).map(row => row.name));
+  const optional = (column: string, fallback = 'NULL') => columns.has(column) ? column : fallback;
   db.exec(`
-    CREATE TABLE care_records_unrestricted (
-      id TEXT PRIMARY KEY,
-      type TEXT NOT NULL CHECK (type IN ('feeding', 'supplement', 'bowel', 'note')),
-      occurred_at TEXT NOT NULL,
-      breast_milk_ml INTEGER,
-      formula_ml INTEGER,
-      supplement TEXT,
-      bowel_size TEXT CHECK (bowel_size IN ('大', '中', '小')),
-      subject TEXT,
-      note TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      created_by TEXT NOT NULL DEFAULT 'legacy',
-      updated_by TEXT NOT NULL DEFAULT 'legacy',
-      deleted_at TEXT,
-      deleted_by TEXT
-    );
-    INSERT INTO care_records_unrestricted
-      SELECT id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, ${recordColumns.some(column => column.name === 'subject') ? 'subject' : 'NULL'}, note,
-        created_at, updated_at, created_by, updated_by, deleted_at, deleted_by FROM care_records;
+    CREATE TABLE care_records_next (${careRecordFields});
+    INSERT INTO care_records_next (id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, subject, note,
+      created_at, updated_at, created_by, updated_by, deleted_at, deleted_by)
+      SELECT id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, ${optional('subject')}, note,
+        created_at, updated_at, ${optional('created_by', "'legacy'")}, ${optional('updated_by', "'legacy'")},
+        ${optional('deleted_at')}, ${optional('deleted_by')} FROM care_records;
     DROP TABLE care_records;
-    ALTER TABLE care_records_unrestricted RENAME TO care_records;
-    CREATE INDEX idx_care_records_occurred_at ON care_records(occurred_at);
+    ALTER TABLE care_records_next RENAME TO care_records;
   `);
 })();
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_care_records_occurred_at ON care_records(occurred_at);
+  CREATE INDEX IF NOT EXISTS idx_care_records_recent_food
+    ON care_records(occurred_at DESC, created_at DESC, id DESC)
+    WHERE type = 'solid_food' AND deleted_at IS NULL AND solid_food_json IS NOT NULL;
+`);
 
-const currentRecordColumns = db.prepare('PRAGMA table_info(care_records)').all() as { name: string }[];
-if (!currentRecordColumns.some(column => column.name === 'subject')) db.exec('ALTER TABLE care_records ADD COLUMN subject TEXT');
 db.prepare("UPDATE care_records SET subject = note, note = NULL WHERE type = 'note' AND subject IS NULL AND note IS NOT NULL").run();
 
 db.transaction(() => {

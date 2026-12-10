@@ -77,7 +77,7 @@ for (const entry of readdirSync(classicRoot, { withFileTypes: true })) {
 const weatherRoot = join(publicRoot, 'hero/weather');
 const weatherPeriods = ['morning', 'daytime', 'evening', 'night'];
 const iconGroups = {
-  quick: ['feeding', 'bowel', 'care', 'note'],
+  quick: ['feeding', 'solid-food', 'bowel', 'care', 'note'],
   tasks: ['medicine', 'massage', 'bath', 'care', 'vaccine', 'growth'],
   nav: ['today', 'records', 'chat', 'trends', 'archive'],
 };

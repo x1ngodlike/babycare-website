@@ -1,3 +1,4 @@
+import type { SolidFoodPreset } from '../shared/solid-food';
 import type { AiMemory, AiSettingsPublic, AuditEntry, Capabilities, CareItem, CareRecord, ChatMessage, ChatReply, ChatSession, DraftGrowthGuideEntry, DraftGrowthRecord, DraftMilestoneRecord, DraftRecord, DraftVaccineCatalogItem, DraftVaccineRecord, ExtractedMemory, FamilyId, FamilyMemberPermission, GrowthCurveData, GrowthGuideEntry, GrowthRecord, MilestoneRecord, Profile, PushStatus, ServerBackupFile, ServerBackupStatus, SessionUser, SystemAuditEntry, UserRole, VaccineCatalogItem, VaccineRecord } from './types';
 import type { WeatherSnapshot } from '../shared/weather';
 
@@ -167,6 +168,14 @@ export const api = {
   restoreRecord: (id: string) => request<CareRecord>(`/api/records/${id}/restore`, { method: 'POST' }),
   purgeRecord: (id: string) => request<{ deleted: boolean }>(`/api/records/${id}/permanent`, { method: 'DELETE' }),
   audit: (id: string) => request<AuditEntry[]>(`/api/records/${id}/audit`),
+  solidFoodPresets: () => request<SolidFoodPreset[]>('/api/solid-food-presets'),
+  recentSolidFoods: () => request<string[]>('/api/solid-food-recent'),
+  addSolidFoodPreset: (name: string) => request<SolidFoodPreset[]>('/api/solid-food-presets', { method: 'POST', body: JSON.stringify({ name }) }),
+  updateSolidFoodPreset: (current: string, change: Partial<SolidFoodPreset>) => request<SolidFoodPreset[]>(
+    `/api/solid-food-presets/preset-${encodeURIComponent(current)}`, { method: 'PATCH', body: JSON.stringify(change) }
+  ),
+  reorderSolidFoodPresets: (names: string[]) => request<SolidFoodPreset[]>('/api/solid-food-presets/order', { method: 'PUT', body: JSON.stringify({ names }) }),
+  deleteSolidFoodPreset: (name: string) => request<SolidFoodPreset[]>(`/api/solid-food-presets/preset-${encodeURIComponent(name)}`, { method: 'DELETE' }),
   careItems: () => request<CareItem[]>('/api/care-items'),
   createCareItem: (item: Pick<CareItem, 'name' | 'category' | 'icon' | 'sortOrder' | 'scheduleType' | 'intervalDays' | 'scheduleStartDate' | 'reminderTime' | 'reminderTimes' | 'scheduleEndDate' | 'weekDays' | 'patternDays'>) => request<CareItem>('/api/care-items', { method: 'POST', body: JSON.stringify(item) }),
   updateCareItem: (id: string, item: Pick<CareItem, 'name' | 'category' | 'icon' | 'sortOrder' | 'scheduleType' | 'intervalDays' | 'scheduleStartDate' | 'reminderTime' | 'reminderTimes' | 'scheduleEndDate' | 'weekDays' | 'patternDays'>) => request<CareItem>(`/api/care-items/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(item) }),

@@ -1,4 +1,6 @@
-export type RecordType = 'feeding' | 'supplement' | 'bowel' | 'note';
+import type { SolidFoodMeal } from '../shared/solid-food';
+
+export type RecordType = 'feeding' | 'supplement' | 'bowel' | 'note' | 'solid_food';
 export type Supplement = string;
 export type BowelSize = '大' | '中' | '小';
 export type FamilyId = 'father' | 'mother' | 'grandfather' | 'grandmother';
@@ -110,6 +112,7 @@ export interface DraftGrowthGuideEntry {
 export interface CareRecord {
   id: string;
   type: RecordType;
+  solidFood?: SolidFoodMeal | null;
   occurredAt: string;
   breastMilkMl: number | null;
   formulaMl: number | null;
@@ -176,6 +179,7 @@ export interface CareItem {
 export interface DraftRecord {
   id?: string;
   type: RecordType;
+  solidFood?: SolidFoodMeal | null;
   occurredAt: string;
   breastMilkMl?: number | null;
   formulaMl?: number | null;

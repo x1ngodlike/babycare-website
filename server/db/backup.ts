@@ -1,3 +1,5 @@
+import type { SolidFoodPreset } from '../../shared/solid-food.js';
+import { saveSolidFoodPresets } from './solid-food-presets.js';
 import { db } from './connection.js';
 import { canonicalInstant } from '../shanghai-date.js';
 import { saveProfile } from './profile.js';
@@ -12,9 +14,10 @@ import type { PushSettings } from './push.js';
 
 type ImportedMemory = { id: string; content: string; category: AiMemoryCategory; createdAt: string; updatedAt: string; expiresAt?: string | null; status?: 'active' | 'resolved'; resolvedAt?: string | null };
 
-type ImportPayload = { profile?: { name: string; birthDate: string; birthTime?: string | null; sex?: BabySex; nickname?: string; caregiverTitle?: string; avatar?: string | null }; records: CareRecord[]; audits?: AuditEntry[]; careItems?: CareItem[]; familyMembers?: FamilyMemberPermission[]; familyPermissions?: Pick<FamilyMemberPermission, 'id' | 'role'>[]; aiSettings?: AiSettings; pushSettings?: PushSettings; growthRecords?: GrowthRecord[]; vaccineRecords?: VaccineRecord[]; milestoneRecords?: MilestoneRecord[]; growthGuideEntries?: GrowthGuideEntry[]; vaccineCatalog?: VaccineCatalogItem[]; dailyReports?: DailyReport[]; aiMemories?: ImportedMemory[]; chatSessions?: ChatSession[]; chatMessages?: ChatMessage[] };
+type ImportPayload = { profile?: { name: string; birthDate: string; birthTime?: string | null; sex?: BabySex; nickname?: string; caregiverTitle?: string; avatar?: string | null }; records: CareRecord[]; solidFoodPresets?: SolidFoodPreset[]; audits?: AuditEntry[]; careItems?: CareItem[]; familyMembers?: FamilyMemberPermission[]; familyPermissions?: Pick<FamilyMemberPermission, 'id' | 'role'>[]; aiSettings?: AiSettings; pushSettings?: PushSettings; growthRecords?: GrowthRecord[]; vaccineRecords?: VaccineRecord[]; milestoneRecords?: MilestoneRecord[]; growthGuideEntries?: GrowthGuideEntry[]; vaccineCatalog?: VaccineCatalogItem[]; dailyReports?: DailyReport[]; aiMemories?: ImportedMemory[]; chatSessions?: ChatSession[]; chatMessages?: ChatMessage[] };
 type ImportResult = { imported: number; profileRestored: boolean };
 const importBackupTransaction = db.transaction((payload: ImportPayload): ImportResult => {
+  if (payload.solidFoodPresets) saveSolidFoodPresets(payload.solidFoodPresets);
   if (payload.profile) saveProfile({ name: payload.profile.name, birthDate: payload.profile.birthDate, birthTime: payload.profile.birthTime, sex: payload.profile.sex ?? 'unspecified', nickname: payload.profile.nickname, caregiverTitle: payload.profile.caregiverTitle, avatar: payload.profile.avatar });
   if (payload.careItems?.length) for (const item of payload.careItems) {
     db.prepare(`INSERT INTO care_items (id, name, category, icon, sort_order, active, schedule_type, interval_days, schedule_start_date, reminder_time, reminder_times, schedule_end_date, week_days, pattern_days, created_at, updated_at)
@@ -92,15 +95,15 @@ const importBackupTransaction = db.transaction((payload: ImportPayload): ImportR
     for (const m of payload.chatMessages) upsertMessage.run(m);
   }
   const upsert = db.prepare(`
-    INSERT INTO care_records (id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, subject, note, created_at, updated_at, created_by, updated_by, deleted_at, deleted_by)
-    VALUES (@id, @type, @occurredAt, @breastMilkMl, @formulaMl, @supplement, @bowelSize, @subject, @note, @createdAt, @updatedAt, @createdBy, @updatedBy, @deletedAt, @deletedBy)
+    INSERT INTO care_records (id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, subject, note, solid_food_json, created_at, updated_at, created_by, updated_by, deleted_at, deleted_by)
+    VALUES (@id, @type, @occurredAt, @breastMilkMl, @formulaMl, @supplement, @bowelSize, @subject, @note, @solidFoodJson, @createdAt, @updatedAt, @createdBy, @updatedBy, @deletedAt, @deletedBy)
     ON CONFLICT(id) DO UPDATE SET
       type=excluded.type, occurred_at=excluded.occurred_at, breast_milk_ml=excluded.breast_milk_ml,
       formula_ml=excluded.formula_ml, supplement=excluded.supplement, bowel_size=excluded.bowel_size,
-      subject=excluded.subject, note=excluded.note, updated_at=excluded.updated_at, updated_by=excluded.updated_by,
+      subject=excluded.subject, note=excluded.note, solid_food_json=excluded.solid_food_json, updated_at=excluded.updated_at, updated_by=excluded.updated_by,
       deleted_at=excluded.deleted_at, deleted_by=excluded.deleted_by
   `);
-  for (const record of payload.records) upsert.run({ ...record, occurredAt: canonicalInstant(record.occurredAt) });
+  for (const record of payload.records) upsert.run({ ...record, solidFoodJson: record.solidFood ? JSON.stringify(record.solidFood) : null, occurredAt: canonicalInstant(record.occurredAt) });
   if (payload.audits?.length) {
     const ids = [...new Set(payload.records.map(record => record.id))];
     const removeAudit = db.prepare('DELETE FROM record_audit WHERE record_id = ?');
@@ -114,8 +117,9 @@ const importBackupTransaction = db.transaction((payload: ImportPayload): ImportR
 });
 export function importBackup(payload: ImportPayload): ImportResult { return importBackupTransaction(payload); }
 
-type ReplacePayload = { profile: { name: string; birthDate: string; birthTime?: string | null; sex?: BabySex; nickname?: string; caregiverTitle?: string; avatar?: string | null }; records: CareRecord[]; audits?: AuditEntry[]; careItems?: CareItem[]; familyMembers?: FamilyMemberPermission[]; familyPermissions?: Pick<FamilyMemberPermission, 'id' | 'role'>[]; aiSettings?: AiSettings; pushSettings?: PushSettings; growthRecords?: GrowthRecord[]; vaccineRecords?: VaccineRecord[]; milestoneRecords?: MilestoneRecord[]; growthGuideEntries?: GrowthGuideEntry[]; vaccineCatalog?: VaccineCatalogItem[]; dailyReports?: DailyReport[]; aiMemories?: AiMemory[]; chatSessions?: ChatSession[]; chatMessages?: ChatMessage[] };
+type ReplacePayload = { profile: { name: string; birthDate: string; birthTime?: string | null; sex?: BabySex; nickname?: string; caregiverTitle?: string; avatar?: string | null }; records: CareRecord[]; solidFoodPresets?: SolidFoodPreset[]; audits?: AuditEntry[]; careItems?: CareItem[]; familyMembers?: FamilyMemberPermission[]; familyPermissions?: Pick<FamilyMemberPermission, 'id' | 'role'>[]; aiSettings?: AiSettings; pushSettings?: PushSettings; growthRecords?: GrowthRecord[]; vaccineRecords?: VaccineRecord[]; milestoneRecords?: MilestoneRecord[]; growthGuideEntries?: GrowthGuideEntry[]; vaccineCatalog?: VaccineCatalogItem[]; dailyReports?: DailyReport[]; aiMemories?: AiMemory[]; chatSessions?: ChatSession[]; chatMessages?: ChatMessage[] };
 const replaceBackupTransaction = db.transaction((payload: ReplacePayload): ImportResult => {
+  if (payload.solidFoodPresets) saveSolidFoodPresets(payload.solidFoodPresets);
   db.prepare('DELETE FROM record_audit').run();
   db.prepare('DELETE FROM care_records').run();
   saveProfile({ name: payload.profile.name, birthDate: payload.profile.birthDate, birthTime: payload.profile.birthTime, sex: payload.profile.sex ?? 'unspecified', nickname: payload.profile.nickname, caregiverTitle: payload.profile.caregiverTitle, avatar: payload.profile.avatar });
@@ -190,10 +194,10 @@ const replaceBackupTransaction = db.transaction((payload: ReplacePayload): Impor
     for (const m of payload.chatMessages) insertMessage.run(m);
   }
   const insertRecord = db.prepare(`
-    INSERT INTO care_records (id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, subject, note, created_at, updated_at, created_by, updated_by, deleted_at, deleted_by)
-    VALUES (@id, @type, @occurredAt, @breastMilkMl, @formulaMl, @supplement, @bowelSize, @subject, @note, @createdAt, @updatedAt, @createdBy, @updatedBy, @deletedAt, @deletedBy)
+    INSERT INTO care_records (id, type, occurred_at, breast_milk_ml, formula_ml, supplement, bowel_size, subject, note, solid_food_json, created_at, updated_at, created_by, updated_by, deleted_at, deleted_by)
+    VALUES (@id, @type, @occurredAt, @breastMilkMl, @formulaMl, @supplement, @bowelSize, @subject, @note, @solidFoodJson, @createdAt, @updatedAt, @createdBy, @updatedBy, @deletedAt, @deletedBy)
   `);
-  for (const record of payload.records) insertRecord.run({ ...record, occurredAt: canonicalInstant(record.occurredAt) });
+  for (const record of payload.records) insertRecord.run({ ...record, solidFoodJson: record.solidFood ? JSON.stringify(record.solidFood) : null, occurredAt: canonicalInstant(record.occurredAt) });
   if (payload.audits?.length) {
     const insertAudit = db.prepare('INSERT INTO record_audit (id, record_id, action, actor, occurred_at, snapshot, changes) VALUES (@id, @recordId, @action, @actor, @occurredAt, @snapshot, @changes)');
     for (const audit of payload.audits) insertAudit.run({ ...audit, snapshot: audit.snapshot ? JSON.stringify(audit.snapshot) : null, changes: audit.changes ? JSON.stringify(audit.changes) : null });

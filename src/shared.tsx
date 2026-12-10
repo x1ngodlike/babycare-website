@@ -1,3 +1,4 @@
+import { solidFoodSummary } from '../shared/solid-food';
 // 首屏与各懒加载视图共享的常量、辅助函数与基础组件（由 App.tsx 抽出，逻辑不变）
 import type { AuditEntry, AuditIdentity, BabySex, Capabilities, CareItem, CareItemCategory, CareItemIcon, CareRecord, DraftRecord, FamilyId, GrowthRecord, Profile, RecordType, SessionUser, UserRole } from './types';
 import { addDays, ageParts, isoDay, startOfWeek } from './date';
@@ -5,10 +6,11 @@ import { createUuid } from './id';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export const typeNames: Record<RecordType, string> = { feeding: '喂奶', supplement: '护理', bowel: '排便', note: '其他' };
+export const typeNames: Record<RecordType, string> = { feeding: '喂奶', solid_food: '辅食', supplement: '护理', bowel: '排便', note: '其他' };
 
 export const typeIcons: Record<RecordType, string> = {
   feeding: '/images/icons/quick/feeding.webp',
+  solid_food: '/images/icons/quick/solid-food.webp',
   supplement: '/images/icons/tasks/care.webp',
   bowel: '/images/icons/quick/bowel.webp',
   note: '/images/icons/quick/note.webp'
@@ -98,6 +100,7 @@ export const isScheduleOver = (item: CareItem): boolean => {
 };
 
 export function summary(record: CareRecord | DraftRecord, careItems: CareItem[] = []) {
+  if (record.type === 'solid_food') return solidFoodSummary(record.solidFood);
   if (record.type === 'feeding') return [record.breastMilkMl ? `母乳 ${record.breastMilkMl} mL` : '', record.formulaMl ? `奶粉 ${record.formulaMl} mL` : ''].filter(Boolean).join('，') || '待补充奶量';
   if (record.type === 'supplement') return careItemCategory(record.supplement, careItems) === 'care' ? `${record.supplement || '护理项目'}已完成` : `${record.supplement || '用药项目'}已服用`;
   if (record.type === 'bowel') return `排便量：${record.bowelSize || '中'}`;
@@ -110,7 +113,7 @@ export function ChoiceField<T extends string>({ label, values, selected, onSelec
 
 // ----- 以下由 App.tsx 抽出：记录编辑、首页与年龄文案相关辅助 -----
 
-export const recordEditorTypeOrder: RecordType[] = ['feeding', 'bowel', 'supplement', 'note'];
+export const recordEditorTypeOrder: RecordType[] = ['feeding', 'solid_food', 'bowel', 'supplement', 'note'];
 
 export const auditActions: Record<AuditEntry['action'], string> = { create: '创建记录', update: '修改记录', delete: '删除记录', restore: '恢复记录', import: '从备份导入' };
 
@@ -119,7 +122,7 @@ export const emptyCapabilities: Capabilities = { aiEnabled: false, aiModel: null
 export const blankDraft = (type: RecordType = 'feeding'): DraftRecord => ({ id: createUuid(), type, occurredAt: new Date().toISOString(), breastMilkMl: null, formulaMl: null });
 
 export function hasEnteredContent(value: DraftRecord) {
-  return Boolean(value.breastMilkMl || value.formulaMl || value.supplement || value.bowelSize || value.subject?.trim() || value.note?.trim());
+  return Boolean(value.solidFood?.foods.length || value.solidFood?.amount || value.solidFood?.observation || value.breastMilkMl || value.formulaMl || value.supplement || value.bowelSize || value.subject?.trim() || value.note?.trim());
 }
 
 export function optimisticRecord(value: DraftRecord, user: SessionUser, previous?: CareRecord): CareRecord {
@@ -130,6 +133,7 @@ export function optimisticRecord(value: DraftRecord, user: SessionUser, previous
     formulaMl: value.type === 'feeding' ? value.formulaMl ?? null : null,
     supplement: value.type === 'supplement' ? value.supplement ?? null : null,
     bowelSize: value.type === 'bowel' ? value.bowelSize ?? null : null,
+    solidFood: value.type === 'solid_food' ? value.solidFood ?? null : null,
     subject: value.type === 'note' ? value.subject?.trim() || null : null,
     note: value.note ?? null,
     createdAt: previous?.createdAt || now, updatedAt: now,

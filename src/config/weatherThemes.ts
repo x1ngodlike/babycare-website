@@ -2,7 +2,7 @@ import type { CareItem, CareRecord } from '../types';
 import type { DiaryPeriod } from '../../shared/weather';
 
 export type WeatherHeroThemeId = 'hero-seaside-park' | 'hero-yarn-corner' | 'hero-west-lake' | 'hero-nutshell-village' | 'hero-pixel-farm' | 'hero-glass-park' | 'hero-moon-camp' | 'hero-jiangnan-market' | 'hero-desert-oasis' | 'hero-dino-museum' | 'hero-midsummer-dream' | 'hero-bamboo-court' | 'hero-block-factory' | 'hero-immortal-gate' | 'hero-travel' | 'hero-orbit' | 'hero-shop' | 'hero-arcane' | 'hero-ocean' | 'hero-forest-press' | 'hero-fruit-cake';
-export type WeatherStickerKind = 'feeding' | 'bowel' | 'care' | 'note';
+export type WeatherStickerKind = 'solid_food' | 'feeding' | 'bowel' | 'care' | 'note';
 export type WeatherTaskIconKind = 'medicine' | 'massage' | 'bath' | 'care' | 'vaccine' | 'growth';
 export type WeatherNavIconKind = 'today' | 'history' | 'chat' | 'trends' | 'archive';
 
@@ -55,6 +55,7 @@ function createWeatherHeroAssets(folder: string, overrides?: {
     thumb: `${root}/thumbnails/theme.webp${version}`,
     stickers: {
       feeding: `${root}/icons/quick/feeding.webp${version}`,
+      solid_food: `${root}/icons/quick/solid-food.webp${version}`,
       bowel: `${root}/icons/quick/bowel.webp${version}`,
       care: `${root}/icons/quick/care.webp${version}`,
       note: `${root}/icons/quick/note.webp${version}`,
@@ -118,6 +119,7 @@ export const WEATHER_HERO_ASSETS: Record<WeatherHeroThemeId, WeatherHeroAssetSet
 export const DEFAULT_ICON_ASSETS = {
   stickers: {
     feeding: '/images/icons/quick/feeding.webp',
+    solid_food: '/images/icons/quick/solid-food.webp',
     bowel: '/images/icons/quick/bowel.webp',
     care: '/images/icons/tasks/care.webp',
     note: '/images/icons/quick/note.webp',
@@ -147,10 +149,6 @@ export function getIconPackAssets(iconPack: string) {
 
 export function isWeatherHeroTheme(value: string): value is WeatherHeroThemeId {
   return Object.hasOwn(WEATHER_HERO_ASSETS, value);
-}
-
-export function getWeatherHeroAssets(value: string) {
-  return isWeatherHeroTheme(value) ? WEATHER_HERO_ASSETS[value] : null;
 }
 
 const WEATHER_BACKGROUND_SOURCES: Record<string, { folder: string; variant: string }> = {
@@ -224,20 +222,10 @@ export function getThemeHeroAssetUrls(config: ThemeConfig): string[] {
   if (config.iconPack !== 'default' && assets) {
     if ('thumb' in assets) urls.add(assets.thumb);
     for (const group of [assets.stickers, assets.tasks, assets.nav]) {
-      Object.values(group).forEach((url) => { urls.add(url); });
+      for (const url of Object.values(group)) urls.add(url);
     }
   }
   return [...urls];
-}
-
-export function getWeatherRecordIcon(value: string, record: CareRecord, careItems: CareItem[]) {
-  const assets = getWeatherHeroAssets(value);
-  if (!assets) return null;
-  if (record.type === 'feeding') return assets.stickers.feeding;
-  if (record.type === 'bowel') return assets.stickers.bowel;
-  if (record.type === 'note') return assets.stickers.note;
-  const itemIcon = careItems.find(item => item.name === record.supplement)?.icon ?? 'medicine';
-  return assets.tasks[itemIcon];
 }
 
 // --------------- 主题系统 ---------------
@@ -459,7 +447,7 @@ export function buildOverridesFromLegacy(bg: string, weatherEffects: Record<stri
 export function getWeatherRecordIconByPack(iconPack: string, record: CareRecord, careItems: CareItem[]) {
   const assets = getIconPackAssets(iconPack);
   if (!assets) return null;
-  if (record.type === 'feeding') return assets.stickers.feeding;
+  if (record.type === 'feeding' || record.type === 'solid_food') return assets.stickers[record.type];
   if (record.type === 'bowel') return assets.stickers.bowel;
   if (record.type === 'note') return assets.stickers.note;
   const itemIcon = careItems.find(item => item.name === record.supplement)?.icon ?? 'medicine';
