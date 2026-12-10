@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Shader;
 import android.os.SystemClock;
@@ -20,9 +21,9 @@ import android.widget.RemoteViews;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
@@ -47,7 +48,9 @@ public final class FeedingWidget extends AppWidgetProvider {
     private static final Object UPDATE_LOCK = new Object();
     private static boolean updateRunning;
     private static boolean refreshAgain;
-    private static Bitmap roundedPortrait;
+    private static Bitmap fallbackPortrait;
+    private static String cachedAvatarUrl;
+    private static Bitmap cachedAvatar;
 
     static void refresh(Context context) {
         try {
@@ -144,7 +147,7 @@ public final class FeedingWidget extends AppWidgetProvider {
     private static void load(Context context, int[] ids) {
         String server = ServerConfig.selectedUrl(context);
         if (server.isBlank()) {
-            render(context, ids, null, null, R.string.feeding_widget_setup);
+            render(context, ids, null, null, R.string.feeding_widget_setup, null);
             return;
         }
 
@@ -152,7 +155,7 @@ public final class FeedingWidget extends AppWidgetProvider {
         CookieManager cookies = CookieManager.getInstance();
         String cookie = cookies.getCookie(endpoint);
         if (signedOut(context) || cookie == null || cookie.isBlank()) {
-            render(context, ids, null, null, R.string.feeding_widget_login);
+            render(context, ids, null, null, R.string.feeding_widget_login, null);
             return;
         }
 
@@ -171,9 +174,10 @@ public final class FeedingWidget extends AppWidgetProvider {
             snapshot = Snapshot.status(R.string.feeding_widget_server_error);
         }
 
+        Bitmap avatar = snapshot.statusLabel == 0 ? loadAvatar(server, cookie, deadline) : null;
         if (!signedOut(context) && server.equals(ServerConfig.selectedUrl(context))
             && Objects.equals(cookie, cookies.getCookie(endpoint))) {
-            render(context, ids, snapshot.last, snapshot.next, snapshot.statusLabel);
+            render(context, ids, snapshot.last, snapshot.next, snapshot.statusLabel, avatar);
         }
     }
 
@@ -195,18 +199,8 @@ public final class FeedingWidget extends AppWidgetProvider {
 
     // Null means the endpoint is unavailable on this version of the server.
     private static Snapshot requestSnapshot(String endpoint, String cookie, long deadline) throws Exception {
-        long remaining = deadline - SystemClock.elapsedRealtime();
-        if (remaining < 100) throw new SocketTimeoutException("Widget refresh timed out");
-        int connectTimeout = (int) Math.min(2_500, remaining / 3);
-        int readTimeout = (int) Math.min(4_000, remaining - connectTimeout);
-        HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+        HttpURLConnection connection = openGet(endpoint, cookie, "application/json", deadline);
         try {
-            connection.setInstanceFollowRedirects(false);
-            connection.setUseCaches(false);
-            connection.setConnectTimeout(connectTimeout);
-            connection.setReadTimeout(readTimeout);
-            connection.setRequestProperty("Accept", "application/json");
-            connection.setRequestProperty("Cookie", cookie);
             int status = connection.getResponseCode();
             if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
                 return Snapshot.status(R.string.feeding_widget_login);
@@ -220,26 +214,88 @@ public final class FeedingWidget extends AppWidgetProvider {
             if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("text/html")) {
                 return null;
             }
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
-                StringBuilder body = new StringBuilder();
-                char[] chunk = new char[2048];
-                int count;
-                while ((count = reader.read(chunk)) != -1) {
-                    if (SystemClock.elapsedRealtime() >= deadline) throw new SocketTimeoutException("Widget refresh timed out");
-                    body.append(chunk, 0, count);
-                    if (body.length() > 128 * 1024) throw new IllegalArgumentException("Widget response too large");
-                }
-                JSONObject data = new JSONObject(body.toString());
-                if (!data.has("lastFeedAt") || !data.has("nextFeedAt")) {
-                    return Snapshot.status(R.string.feeding_widget_server_error);
-                }
-                Instant last = readInstant(data, "lastFeedAt");
-                Instant next = readInstant(data, "nextFeedAt");
-                if (last != null && last.isAfter(Instant.now())) return new Snapshot(null, null, 0);
-                return new Snapshot(last, next, 0);
+            JSONObject data = readJson(connection, deadline);
+            if (!data.has("lastFeedAt") || !data.has("nextFeedAt")) {
+                return Snapshot.status(R.string.feeding_widget_server_error);
             }
+            Instant last = readInstant(data, "lastFeedAt");
+            Instant next = readInstant(data, "nextFeedAt");
+            if (last != null && last.isAfter(Instant.now())) return new Snapshot(null, null, 0);
+            return new Snapshot(last, next, 0);
         } finally {
             connection.disconnect();
+        }
+    }
+
+    private static Bitmap loadAvatar(String server, String cookie, long deadline) {
+        try {
+            String path;
+            HttpURLConnection profile = openGet(server + "/api/profile", cookie, "application/json", deadline);
+            try {
+                if (profile.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+                JSONObject data = readJson(profile, deadline);
+                if (data.isNull("avatar")) return null;
+                path = data.optString("avatar", "");
+            } finally {
+                profile.disconnect();
+            }
+            if (path.isBlank()) return null;
+            URL url = new URL(new URL(server + "/"), path);
+            if (!ServerConfig.sameOrigin(url.toString(), server)) return null;
+            if (url.toString().equals(cachedAvatarUrl)) return cachedAvatar;
+
+            HttpURLConnection image = openGet(url.toString(), null, "image/*", deadline);
+            try {
+                if (image.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+                byte[] bytes = readBody(image, 1024 * 1024, deadline);
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+                options.inSampleSize = Integer.highestOneBit(Math.max(1, Math.max(options.outWidth, options.outHeight) / 256));
+                options.inJustDecodeBounds = false;
+                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                if (bitmap == null) return null;
+                cachedAvatar = roundedPortrait(bitmap);
+                cachedAvatarUrl = url.toString();
+                return cachedAvatar;
+            } finally {
+                image.disconnect();
+            }
+        } catch (Exception ignored) {
+            // An unavailable profile image should not hide feeding times.
+            return null;
+        }
+    }
+
+    private static HttpURLConnection openGet(String endpoint, String cookie, String accept, long deadline) throws IOException {
+        long remaining = deadline - SystemClock.elapsedRealtime();
+        if (remaining < 100) throw new SocketTimeoutException("Widget refresh timed out");
+        int connectTimeout = (int) Math.min(2_500, remaining / 3);
+        HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setUseCaches(false);
+        connection.setConnectTimeout(connectTimeout);
+        connection.setReadTimeout((int) Math.min(4_000, remaining - connectTimeout));
+        connection.setRequestProperty("Accept", accept);
+        if (cookie != null) connection.setRequestProperty("Cookie", cookie);
+        return connection;
+    }
+
+    private static JSONObject readJson(HttpURLConnection connection, long deadline) throws Exception {
+        return new JSONObject(new String(readBody(connection, 128 * 1024, deadline), StandardCharsets.UTF_8));
+    }
+
+    private static byte[] readBody(HttpURLConnection connection, int maxBytes, long deadline) throws IOException {
+        try (InputStream input = connection.getInputStream(); ByteArrayOutputStream body = new ByteArrayOutputStream()) {
+            byte[] chunk = new byte[4096];
+            int count;
+            while ((count = input.read(chunk)) != -1) {
+                if (SystemClock.elapsedRealtime() >= deadline) throw new SocketTimeoutException("Widget refresh timed out");
+                if (body.size() + count > maxBytes) throw new IOException("Widget response too large");
+                body.write(chunk, 0, count);
+            }
+            return body.toByteArray();
         }
     }
 
@@ -247,9 +303,15 @@ public final class FeedingWidget extends AppWidgetProvider {
         return data.isNull(key) ? null : Instant.parse(data.optString(key));
     }
 
-    private static void render(Context context, int[] ids, Instant last, Instant next, int statusLabel) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.feeding_widget_desktop);
-        views.setImageViewBitmap(R.id.feeding_widget_portrait, roundedPortrait(context));
+    private static void render(Context context, int[] ids, Instant last, Instant next, int statusLabel, Bitmap avatar) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.feeding_widget_with_countdown);
+        if (avatar == null) {
+            if (fallbackPortrait == null) {
+                fallbackPortrait = roundedPortrait(BitmapFactory.decodeResource(context.getResources(), R.drawable.feeding_widget_baby));
+            }
+            avatar = fallbackPortrait;
+        }
+        views.setImageViewBitmap(R.id.feeding_widget_portrait, avatar);
         Intent intent = new Intent(context, MainActivity.class).setAction(ACTION_RECORD)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent open = PendingIntent.getActivity(context, 9_801, intent,
@@ -272,6 +334,7 @@ public final class FeedingWidget extends AppWidgetProvider {
                 statusLabel == 0 ? R.string.feeding_widget_empty : statusLabel));
         }
 
+        Instant now = Instant.now();
         String nextLabel;
         if (statusLabel != 0) {
             nextLabel = context.getString(R.string.feeding_widget_placeholder);
@@ -280,26 +343,37 @@ public final class FeedingWidget extends AppWidgetProvider {
         } else {
             ZoneId zone = ZoneId.systemDefault();
             ZonedDateTime nextLocal = next.atZone(zone);
-            boolean sameDay = nextLocal.toLocalDate().equals(Instant.now().atZone(zone).toLocalDate());
+            boolean sameDay = nextLocal.toLocalDate().equals(now.atZone(zone).toLocalDate());
             nextLabel = nextLocal.format(DateTimeFormatter.ofPattern(sameDay ? "HH:mm" : "M/d HH:mm"));
         }
         views.setTextViewText(R.id.feeding_widget_next_value, nextLabel);
 
+        boolean hasNext = statusLabel == 0 && next != null;
+        long remaining = hasNext ? next.toEpochMilli() - now.toEpochMilli() : 0;
+        boolean countingDown = remaining > 0;
+        views.setViewVisibility(R.id.feeding_widget_countdown, countingDown ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.feeding_widget_overdue, hasNext && !countingDown ? View.VISIBLE : View.GONE);
+        views.setChronometerCountDown(R.id.feeding_widget_countdown, true);
+        views.setChronometer(R.id.feeding_widget_countdown, SystemClock.elapsedRealtime() + Math.max(0, remaining),
+            context.getString(R.string.feeding_widget_countdown_format), countingDown);
+
         AppWidgetManager.getInstance(context).updateAppWidget(ids, views);
     }
 
-    // The launcher receives a pre-clipped image so its view outline behavior cannot change the corners.
-    private static Bitmap roundedPortrait(Context context) {
-        if (roundedPortrait == null) {
-            Bitmap source = BitmapFactory.decodeResource(context.getResources(), R.drawable.feeding_widget_baby);
-            int width = source.getWidth();
-            int height = source.getHeight();
-            roundedPortrait = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            paint.setShader(new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-            float radius = Math.min(width, height) * 0.22f;
-            new Canvas(roundedPortrait).drawRoundRect(0, 0, width, height, radius, radius, paint);
-        }
-        return roundedPortrait;
+    // Pre-clip the image so different launchers render the same rounded corners.
+    private static Bitmap roundedPortrait(Bitmap source) {
+        int size = 192;
+        float scale = (float) size / Math.min(source.getWidth(), source.getHeight());
+        Matrix centerCrop = new Matrix();
+        centerCrop.setScale(scale, scale);
+        centerCrop.postTranslate((size - source.getWidth() * scale) / 2, (size - source.getHeight() * scale) / 2);
+        BitmapShader shader = new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        shader.setLocalMatrix(centerCrop);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        paint.setShader(shader);
+        Bitmap rounded = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        float radius = size * 0.22f;
+        new Canvas(rounded).drawRoundRect(0, 0, size, size, radius, radius, paint);
+        return rounded;
     }
 }

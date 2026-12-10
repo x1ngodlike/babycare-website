@@ -5,6 +5,8 @@
     <string name="feeding_widget_description">查看喂奶间隔和预计下次时间，快捷打开喂奶记录。</string>
     <string name="feeding_widget_since">距上次喂奶</string>
     <string name="feeding_widget_next">预计下次喂奶</string>
+    <string name="feeding_widget_countdown_format" formatted="false">倒计时 %s</string>
+    <string name="feeding_widget_overdue">已过预计时间</string>
     <string name="feeding_widget_record">＋ 记喂奶</string>
     <string name="feeding_widget_placeholder">—</string>
     <string name="feeding_widget_login">请先登录</string>

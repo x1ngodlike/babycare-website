@@ -2,4 +2,6 @@
 <resources>
     <!-- Give the redesigned widget a distinct ID so existing launchers inflate it afresh. -->
     <item name="feeding_widget_desktop" type="layout">@layout/feeding_widget</item>
+    <!-- A separate ID also reinflates widgets added before the countdown row. -->
+    <item name="feeding_widget_with_countdown" type="layout">@layout/feeding_widget</item>
 </resources>
