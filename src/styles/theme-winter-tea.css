@@ -1,0 +1,88 @@
+/* 冬炉茶叙：暖米白、陶土红与灰湖蓝。 */
+html[data-visual-theme="winter-tea"][data-theme="light"] {
+  --theme-page: #faf7f2;
+  --theme-card: #fffdfa;
+  --theme-brand: #a3624b;
+  --theme-ink: #3b302a;
+  --theme-muted: #75685f;
+  --theme-complement: #5f8295;
+}
+
+html[data-visual-theme="winter-tea"][data-theme="dark"] {
+  --theme-page: #28211d;
+  --theme-card: #362c25;
+  --theme-brand: #dca78b;
+  --theme-ink: #f5ede3;
+  --theme-muted: #c6b6a8;
+  --theme-complement: #a2c1d0;
+}
+
+html[data-visual-theme="winter-tea"] body {
+  background: linear-gradient(155deg, var(--theme-card), var(--theme-page) 70%);
+  background-attachment: fixed;
+}
+
+.baby-hero.hero-winter-tea .hero-status::before { background: rgba(58, 38, 29, .6); }
+.baby-hero.hero-diary.hero-winter-tea::after {
+  background:
+    linear-gradient(90deg, rgba(46, 30, 22, .72), rgba(46, 30, 22, .49) 42%, rgba(46, 30, 22, .12) 72%, transparent),
+    var(--diary-background) center / cover no-repeat;
+  animation: none;
+  transform: none;
+}
+.baby-hero.hero-diary.hero-winter-tea:not(.weather-effects-off):is(.weather-cloudy, .weather-overcast, .weather-rain, .weather-fog, .weather-snow, .weather-thunder)::before {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.baby-hero.hero-winter-tea .diary-scene :is(.diary-rain, .diary-snow, .diary-cloud, .diary-fog),
+.baby-hero.hero-winter-tea .diary-scene.weather-thunder::before,
+.baby-hero.hero-winter-tea .diary-scene.weather-thunder::after { display: none; }
+
+.winter-tea-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.winter-tea-steam {
+  fill: none;
+  stroke: #fff5e7;
+  stroke-width: 3;
+  stroke-linecap: round;
+  animation: winter-tea-steam 8s ease-in-out infinite;
+}
+
+.winter-tea-glow {
+  animation: winter-tea-glow 9s ease-in-out infinite alternate;
+}
+
+.winter-tea-precipitation {
+  opacity: .35;
+  animation: winter-tea-precipitation 7s linear infinite alternate;
+}
+
+.weather-effects-off .winter-tea-precipitation { display: none; }
+
+@keyframes winter-tea-steam {
+  0%, 100% { opacity: 0; transform: translateY(3px); }
+  50% { opacity: .3; transform: translateY(-5px); }
+}
+
+@keyframes winter-tea-glow {
+  from { opacity: .15; }
+  to { opacity: .46; }
+}
+
+@keyframes winter-tea-precipitation {
+  from { transform: translateY(-4px); }
+  to { transform: translateY(4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-tea-steam,
+  .winter-tea-glow,
+  .winter-tea-precipitation { animation: none; }
+}

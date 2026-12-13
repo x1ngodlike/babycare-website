@@ -12,15 +12,15 @@ import {
 
 describe('theme hero assets', () => {
   it('registers the latest complete theme first across selectors', () => {
-    expect(THEMES[0].id).toBe('theme-seaside-park');
-    expect(THEMES[0].recommendedBgs).toEqual(['hero-seaside-park']);
+    expect(THEMES[0].id).toBe('theme-winter-tea');
+    expect(THEMES[0].recommendedBgs).toEqual(['hero-winter-tea']);
     expect(HERO_BACKGROUNDS[0].value).toBe(THEMES[0].defaults.bg);
     expect(ICON_PACKS[1].value).toBe(THEMES[0].defaults.iconPack);
-    expect(getVisualThemeForPreset(THEMES[0].id)).toBe('seaside-park');
+    expect(getVisualThemeForPreset(THEMES[0].id)).toBe('winter-tea');
     const urls = getThemeHeroAssetUrls(resolveThemeConfig(THEMES[0].id));
     expect(urls).toHaveLength(21);
     expect(new Set(urls).size).toBe(21);
-    expect(urls.every(url => url.startsWith('/hero/weather/seaside-park/'))).toBe(true);
+    expect(urls.every(url => url.startsWith('/hero/weather/winter-tea/'))).toBe(true);
   });
   it('preserves the complete independent Glass Park package', () => {
     expect(getVisualThemeForPreset('theme-glass-park')).toBe('glass-park');

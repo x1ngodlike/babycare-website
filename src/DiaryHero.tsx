@@ -11,6 +11,7 @@ export function DiaryWeatherBadge({ weather }: { weather: WeatherSnapshot | null
 }
 
 const MOTION_THEME_BY_BACKGROUND: Record<string, string> = {
+  'hero-winter-tea': 'winter-tea',
   'hero-seaside-park': 'seaside-park',
   'hero-yarn-corner': 'yarn-corner',
   'hero-west-lake': 'west-lake',
@@ -180,6 +181,39 @@ function YarnCornerWindowWeather({ period, weather }: { period: DiaryPeriod; wea
   </svg>;
 }
 
+// Positions use the same 1080 × 432 center crop as the tea cottage backgrounds.
+const WINTER_TEA_SCENES = {
+  morning: { steam: 'M651 245c-6-9 9-14 1-23s-13-15-5-24', light: [646, 52, 37, 43], outdoors: 'M801 0H986V150L959 141L930 139L910 122L880 119L858 146L856 238L800 226Z' },
+  daytime: { steam: 'M680 205c7-11-12-18-8-30s13-16 7-30', light: [688, 359, 29, 14], outdoors: 'M742 62L928 15H1080V249L1009 240L997 182L965 157L908 167L874 146L828 163L797 219H742Z' },
+  evening: { steam: 'M708 204c13-4 2-15 12-21s10-11 7-16', light: [1028, 231, 36, 42], outdoors: 'M965 28L1067 15V159H963Z M909 66H948V126H909Z' },
+  night: { steam: 'M659 291c7-9-8-13-5-22s8-13 2-20', light: [729, 238, 42, 15], outdoors: 'M800 16L984 11V183L800 176Z M1000 38H1031V148H1000Z' },
+} satisfies Record<DiaryPeriod, { steam: string; light: [number, number, number, number]; outdoors: string }>;
+
+function WinterTeaScene({ period, weather }: { period: DiaryPeriod; weather: WeatherSnapshot | null }) {
+  const clipId = useId();
+  const glowId = useId();
+  const scene = WINTER_TEA_SCENES[period];
+  const [cx, cy, rx, ry] = scene.light;
+  const kind = weather?.kind;
+  const overlay = kind === 'snow' ? 'snow-depth'
+    : kind === 'rain' || kind === 'thunder' ? 'rain-glass'
+    : kind === 'fog' ? 'fog-veil'
+    : kind === 'cloudy' || kind === 'overcast' ? 'cloud-wisp'
+    : null;
+
+  return <svg className="winter-tea-scene" viewBox="0 0 1080 432" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <clipPath id={clipId}><path d={scene.outdoors} /></clipPath>
+      <radialGradient id={glowId}><stop stopColor="#ffd299" /><stop offset="100%" stopColor="#ffd299" stopOpacity="0" /></radialGradient>
+    </defs>
+    <ellipse className="winter-tea-glow" cx={cx} cy={cy} rx={rx} ry={ry} fill={`url(#${glowId})`} />
+    <path className="winter-tea-steam" d={scene.steam} />
+    {overlay && <g clipPath={`url(#${clipId})`}>
+      <image className="winter-tea-precipitation" href={`/hero/weather/shared/overlays/${overlay}.webp`} y="-10" width="1080" height="452" preserveAspectRatio="none" />
+    </g>}
+  </svg>;
+}
+
 function WestLakeNightMotion() {
   return <svg className="west-lake-night-motion" viewBox="0 0 1080 432" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
     <g className="west-lake-night-lamps"><circle cx="775" cy="313" r="8" /><circle cx="869" cy="289" r="4" /><circle cx="943" cy="274" r="3" /></g>
@@ -205,6 +239,7 @@ export function DiaryHeroLayer({ period, weather, background }: { period: DiaryP
       <i className="diary-snow diary-snow-one" />
       <i className="diary-snow diary-snow-two" />
       {motionTheme === 'pixel-farm' && <PixelFarmMotion period={period} />}
+      {motionTheme === 'winter-tea' && <WinterTeaScene period={period} weather={weather} />}
       {motionTheme === 'seaside-park' && <SeasideParkMotion period={period} />}
       {motionTheme === 'seaside-park' && period === 'daytime' && <SeasideParkDayWeather weather={weather} />}
       {motionTheme === 'yarn-corner' && (period === 'daytime' || period === 'night') && <YarnCornerWindowWeather period={period} weather={weather} />}
@@ -214,7 +249,7 @@ export function DiaryHeroLayer({ period, weather, background }: { period: DiaryP
       {motionTheme === 'dino-museum' && <DinoMuseumMotion period={period} />}
       {motionTheme === 'desert-oasis' && <DesertOasisMotion period={period} />}
       {motionTheme === 'jiangnan-market' && <JiangnanMarketMotion period={period} />}
-      {motionTheme && !(motionTheme === 'west-lake' && period === 'night') && !['seaside-park', 'pixel-farm', 'glass-park', 'moon-camp', 'dino-museum', 'desert-oasis', 'jiangnan-market'].includes(motionTheme) && <div className={`${motionTheme}-motion ${motionTheme}-motion-${period}`}>
+      {motionTheme && !(motionTheme === 'west-lake' && period === 'night') && !['winter-tea', 'seaside-park', 'pixel-farm', 'glass-park', 'moon-camp', 'dino-museum', 'desert-oasis', 'jiangnan-market'].includes(motionTheme) && <div className={`${motionTheme}-motion ${motionTheme}-motion-${period}`}>
         <i className={`${motionTheme}-motion-primary`} />
         <i className={`${motionTheme}-motion-secondary`} />
         {motionTheme === 'shop' && <i className="shop-motion-accent" />}

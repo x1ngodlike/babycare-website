@@ -120,6 +120,7 @@
 | 经典主题（默认） | light `#657e51` · dark `#86a370` | light `#ee852f` · dark `#e09958` |
 | 月球营地 | light `#c95d35` · dark `#f08a58` | light `#3f7d83` · dark `#79bbc0` |
 | 花窗乐园 | light `#a84f64` · dark `#df8295` | light `#347e86` · dark `#75bdc4` |
+| 冬炉茶叙 | light `#a3624b` · dark `#dca78b` | light `#5f8295` · dark `#a2c1d0` |
 | 海风乐岛 | light `#347f86` · dark `#8dc9c8` | light `#bc7053` · dark `#e4a383` |
 | 绒线街角 | light `#a14f61` · dark `#dea1ae` | light `#527b9b` · dark `#9abcd5` |
 | 西湖烟柳 | light `#52765c` · dark `#a3c7a7` | light `#a56885` · dark `#dda9c1` |
