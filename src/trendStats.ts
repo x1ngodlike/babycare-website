@@ -1,6 +1,74 @@
 import { addDays, isoDay } from './date';
 import type { CareRecord } from './types';
 
+type MealRecord = Pick<CareRecord, 'type' | 'occurredAt' | 'solidFood' | 'deletedAt'>;
+
+export function activeMeals<T extends MealRecord>(records: T[]) {
+  return records.filter(record => record.type === 'solid_food' && !record.deletedAt);
+}
+
+export function recentMealMonths<T extends MealRecord>(meals: T[], today: Date) {
+  const byMonth = new Map<string, T[]>();
+  for (const meal of meals) {
+    const key = isoDay(new Date(meal.occurredAt)).slice(0, 7);
+    const entries = byMonth.get(key) ?? [];
+    entries.push(meal);
+    byMonth.set(key, entries);
+  }
+  return Array.from({ length: 6 }, (_, index) => {
+    const start = new Date(today.getFullYear(), today.getMonth() - 5 + index, 1);
+    const key = isoDay(start).slice(0, 7);
+    return {
+      key,
+      label: start.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' }),
+      axis: start.getMonth() + 1 + '月',
+      meals: byMonth.get(key) ?? [],
+    };
+  });
+}
+
+export function mealAmounts(meals: MealRecord[]) {
+  const amounts = { g: 0, ml: 0, spoon: 0 };
+  for (const meal of meals) {
+    const amount = meal.solidFood?.amount;
+    if (amount) amounts[amount.unit] += amount.value;
+  }
+  return amounts;
+}
+
+export function mealStats<T extends MealRecord>(history: T[], selected: T[]) {
+  const days = new Set<string>();
+  const firstDates = new Map<string, string>();
+  const byFood = new Map<string, { entries: T[]; singles: T[] }>();
+  const namesOf = (record: T) => new Set(record.solidFood?.foods.map(name => name.trim()).filter(Boolean));
+  for (const record of history) {
+    const day = isoDay(new Date(record.occurredAt));
+    for (const name of namesOf(record)) {
+      const first = firstDates.get(name);
+      if (!first || day < first) firstDates.set(name, day);
+    }
+  }
+  const meals = [...selected].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
+  for (const record of meals) {
+    days.add(isoDay(new Date(record.occurredAt)));
+    const names = namesOf(record);
+    for (const name of names) {
+      const food = byFood.get(name) ?? { entries: [], singles: [] };
+      food.entries.push(record);
+      // 混合餐只记录整餐用量，不能归到任一单品。
+      if (names.size === 1) food.singles.push(record);
+      byFood.set(name, food);
+    }
+  }
+  const foods = Array.from(byFood, ([name, { entries, singles }]) => {
+    const first = firstDates.get(name)!;
+    return { name, entries, first, isNew: days.has(first), amounts: mealAmounts(singles), mixedOnly: singles.length === 0 };
+  }).sort((a, b) => b.entries.length - a.entries.length);
+  const observations = meals.filter(meal => meal.solidFood?.observation)
+    .sort((a, b) => Date.parse(b.solidFood!.observation!.occurredAt) - Date.parse(a.solidFood!.observation!.occurredAt));
+  return { meals, foods, observations, days: days.size, amounts: mealAmounts(meals) };
+}
+
 type FeedingRecord = Pick<CareRecord, 'type' | 'occurredAt' | 'breastMilkMl' | 'formulaMl'>;
 
 /** 有记录的日期并不代表完整记录；无记录时返回 null，不折算为零。 */

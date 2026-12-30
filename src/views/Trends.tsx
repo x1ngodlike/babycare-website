@@ -6,17 +6,23 @@ import { formatMilkVolume } from '../format';
 import { InfoPopover, SegmentedControl } from '../ui';
 import FeedingRhythmChart from './FeedingRhythmChart';
 import type { CareItem, CareRecord } from '../types';
-import { compareSevenDays, feedingStats, sevenDayWindow } from '../trendStats';
+import { activeMeals, compareSevenDays, feedingStats, recentMealMonths, sevenDayWindow } from '../trendStats';
+import SolidFoodTrends from './SolidFoodTrends';
 
 type TrendMode = 'seven' | 'month' | 'total';
 
-interface TrendBucket { key: string; label: string; axis: string; breast: number; formula: number; feeds: number; bowel: number; supplements: number; careCounts: Record<string, number> }
+interface TrendBucket extends ReturnType<typeof summarizeTrendRecords> {
+  key: string;
+  label: string;
+  axis: string;
+}
 
 function summarizeTrendRecords(items: CareRecord[], careNames: string[]) {
   return {
     breast: items.reduce((sum, record) => sum + (record.breastMilkMl || 0), 0),
     formula: items.reduce((sum, record) => sum + (record.formulaMl || 0), 0),
     feeds: items.filter(record => record.type === 'feeding').length,
+    meals: activeMeals(items),
     bowel: items.filter(record => record.type === 'bowel').length,
     supplements: items.filter(record => record.type === 'supplement').length,
     careCounts: Object.fromEntries(careNames.map(name => [name, items.filter(record => record.type === 'supplement' && record.supplement === name).length]))
@@ -63,7 +69,7 @@ export default function TrendsView({ records, careItems }: { records: CareRecord
     const firstWeek = startOfWeek(new Date(monthYear, monthIndex, 1));
     const lastVisibleDay = isCurrentMonth ? new Date(`${todayIso}T23:59:59.999`) : new Date(monthYear, monthIndex + 1, 0);
     const lastWeek = startOfWeek(lastVisibleDay);
-    const weekCount = Math.floor((lastWeek.getTime() - firstWeek.getTime()) / 604800000) + 1;
+    const weekCount = Math.round((lastWeek.getTime() - firstWeek.getTime()) / 604800000) + 1;
     const compact = (date: Date) => `${date.getMonth() + 1}/${date.getDate()}`;
     const monthData: TrendBucket[] = Array.from({ length: weekCount }, (_, index) => {
       const monday = addDays(firstWeek, index * 7); const sunday = addDays(monday, 6);
@@ -100,6 +106,7 @@ export default function TrendsView({ records, careItems }: { records: CareRecord
 
     return {
       sevenData, monthData, totalData,
+      mealMonths: recentMealMonths(totalSummary.meals, now),
       sevenSummary: { ...sevenSummary, stats: sevenWindow.stats },
       monthSummary: { ...monthSummary, stats: monthStats },
       totalSummary: { ...totalSummary, stats: totalStats },
@@ -110,8 +117,10 @@ export default function TrendsView({ records, careItems }: { records: CareRecord
   const weekStarts = mode === 'month' ? aggregated.monthData.map(bucket => new Date(`${bucket.key}T00:00:00`)) : mode === 'total' ? aggregated.totalData.slice(-6).map(bucket => { const [year, month] = bucket.key.split('-').map(Number); return new Date(year, month - 1, 1); }) : [];
   const chartData = buckets;
   const detailData = [...buckets].reverse();
+  const mealHistory = aggregated.totalSummary.meals;
   const countRows = [
     { name: '喂奶', values: buckets.map(item => item.feeds) },
+    ...(mealHistory.length ? [{ name: '辅食', values: buckets.map(item => item.meals.length) }] : []),
     { name: '排便', values: buckets.map(item => item.bowel) },
     ...careNames.map(name => ({ name, values: buckets.map(item => item.careCounts[name] || 0) }))
   ];
@@ -168,6 +177,12 @@ export default function TrendsView({ records, careItems }: { records: CareRecord
     {mode === 'total' && <section className={`trend-total-details${careBreakdownOpen ? ' expanded' : ''}`} aria-label="累计分类数据"><div title={`${activeSummary.breast} mL`}><span>母乳</span><b>{breastDisplay.amount}</b><small>{breastDisplay.unit}</small></div><div title={`${activeSummary.formula} mL`}><span>奶粉</span><b>{formulaDisplay.amount}</b><small>{formulaDisplay.unit}</small></div><div><span>排便</span><b>{activeSummary.bowel}</b><small>次</small></div><button type="button" className="trend-care-total" aria-expanded={careBreakdownOpen} aria-controls="trend-care-breakdown" onClick={() => setCareBreakdownOpen(value => !value)}><span className="trend-care-label">护理<ChevronDown aria-hidden="true" /></span><b>{activeSummary.supplements}</b><small>次</small></button>{careBreakdownOpen && <div className="trend-care-breakdown" id="trend-care-breakdown"><div className="trend-care-breakdown-head"><b>项目明细</b><small>合计 {activeSummary.supplements} 次</small></div>{careBreakdown.length ? <ul>{careBreakdown.map(item => <li key={item.name}><span>{item.name}</span><b>{item.count}<small>次</small></b></li>)}</ul> : <p>暂无护理项目</p>}</div>}</section>}
     <section className="chart-card"><div className="section-title"><h2>{chartTitle}</h2><div className="legend"><i className="formula" />奶粉<i className="breast" />母乳</div></div><div className="bar-chart" style={{ gridTemplateColumns: `repeat(${Math.max(1, chartData.length)}, minmax(30px, 1fr))` }}>{chartData.map(item => { const hasFeedingRecord = item.feeds > 0; const bucketMilk = item.breast + item.formula; const bucketDisplay = formatMilkVolume(bucketMilk); const bucketLabel = bucketDisplay.unit === 'L' ? `${bucketDisplay.amount} L` : `${bucketDisplay.amount}`; return <div className={`bar-day ${hasFeedingRecord ? '' : 'no-data'}`} key={item.key} aria-label={hasFeedingRecord ? `${item.label}，母乳${item.breast} mL，奶粉${item.formula} mL` : `${item.label}，无喂奶记录`}><div className="bar-value" title={hasFeedingRecord ? `${bucketMilk} mL` : undefined}>{hasFeedingRecord ? bucketLabel : '—'}</div><div className="bar-track"><i className="formula" style={{ height: `${item.formula / maxMilk * 100}%` }} /><i className="breast" style={{ height: `${item.breast / maxMilk * 100}%` }} /></div><span>{item.axis}</span></div>; })}</div><details className="chart-details"><summary>{detailLabel}</summary><div className="chart-values">{detailData.map(item => { const breast = formatMilkVolume(item.breast); const formula = formatMilkVolume(item.formula); return <div key={item.key}><time>{item.label}</time><span title={`${item.formula} mL`}>奶粉 {formula.amount} {formula.unit}</span><span title={`${item.breast} mL`}>母乳 {breast.amount} {breast.unit}</span></div>; })}</div></details></section>
     <FeedingRhythmChart records={records} mode={mode} weekStarts={weekStarts} />
+    {mealHistory.length > 0 && <SolidFoodTrends
+      history={mealHistory}
+      selected={scopeSummary.meals}
+      mode={mode}
+      buckets={mode === 'total' ? aggregated.mealMonths : buckets}
+    />}
     <section className="rhythm-list"><div className="section-title"><h2>{mode === 'seven' ? '次数概览' : mode === 'month' ? '每周次数' : '月度次数'}</h2><span>横向对比</span></div><div className="rhythm-matrix-wrap"><table className="rhythm-matrix"><thead><tr><th scope="col">项目</th>{buckets.map(item => <th scope="col" key={item.key}>{mode === 'seven' ? <><b>{Number(item.key.slice(5, 7))}/{Number(item.key.slice(8, 10))}</b><small>{item.axis}</small></> : item.label}</th>)}</tr></thead><tbody>{countRows.map(row => { const total = row.values.reduce((sum, value) => sum + value, 0); return <tr key={row.name}><th scope="row"><b>{row.name}</b><small>合计 {total}</small></th>{row.values.map((value, index) => <td className={value ? '' : 'zero'} key={buckets[index].key}>{value}</td>)}</tr>; })}</tbody></table></div></section>
   </div>;
 }

@@ -1,3 +1,60 @@
+/* 辅食趋势 */
+.meal-trends { --meal-color: #dd9b32; }
+html[data-theme="dark"] .meal-trends { --meal-color: #ffc267; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .meal-trends { --meal-color: #ffc267; }
+}
+.meal-trends .meal-link { display: inline-flex; align-items: center; gap: 2px; }
+.meal-trends .trend-summary { border: 0; border-radius: 0; background: transparent; }
+.meal-trends .trend-summary > div { padding-block: 4px; }
+.meal-trends .trend-summary > div:first-child { padding-left: 0; }
+.meal-trends h3 { margin: 20px 0 6px; font-size: var(--text-body); }
+.meal-trends .meal-bars { height: 144px; gap: 4px; }
+.meal-amount { margin: 10px 0; color: var(--muted); font-size: var(--text-body); }
+.meal-amount strong { color: var(--brand-deep); }
+.meal-trends .meal-bars.with-grams { height: 164px; padding-top: 44px; }
+.meal-bars.with-grams .bar-value { top: -38px; line-height: 17px; white-space: nowrap; }
+.meal-bars .bar-value b { display: block; color: var(--brand-deep); }
+.meal-bars button, .meal-rank, .meal-food button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  min-width: 0;
+}
+.meal-bars button:disabled { opacity: 1; cursor: default; }
+.meal-bars .bar-track i, .meal-track i { background: var(--meal-color); }
+.meal-bars .bar-day > span { font-size: 11px; }
+.meal-bars button:not(:disabled):hover .bar-track, .meal-rank:hover, .meal-food button:hover {
+  background: var(--surface-interactive-hover);
+}
+.meal-rank, .meal-food button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  min-height: var(--size-touch);
+  gap: 8px;
+  font-size: var(--text-body);
+}
+.meal-rank > span:first-child { width: 30%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.meal-count { display: grid; justify-items: end; width: 36%; line-height: 1.4; text-align: right; }
+.meal-count small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.meal-track { flex: 1; height: 7px; background: var(--surface-muted); border-radius: 8px; }
+.meal-track i { display: block; border-radius: inherit; height: 100%; }
+.meal-detail, .meal-entries li { display: grid; gap: 6px; font-size: var(--text-body); overflow-wrap: anywhere; }
+.meal-detail .ui-segmented { margin-bottom: 10px; }
+.meal-detail p, .meal-entries p { margin: 0; line-height: 1.6; }
+.meal-food, .meal-entries li { border-top: 1px solid var(--line); padding-block: 8px; }
+.meal-food button .meal-count { margin-left: auto; flex-shrink: 0; }
+.meal-food button > small { color: var(--brand-deep); white-space: nowrap; }
+.meal-food button svg { flex: none; }
+.meal-food button[aria-expanded="true"] svg { transform: rotate(90deg); }
+.meal-entries { margin: 8px 0 0; padding: 0; list-style: none; }
+.meal-entries time { display: block; color: var(--muted); font-size: 12px; }
+.meal-entries p { white-space: pre-wrap; }
+
 /* ===== 喂奶节奏图（七日散点 / 周均折线） ===== */
 .rhythm-card { margin-top: 12px; }
 .rhythm-card .chart-values > div { grid-template-columns: 0.8fr 2.2fr; }
